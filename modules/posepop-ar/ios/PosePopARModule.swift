@@ -6,7 +6,6 @@ public final class PosePopARModule: Module {
     Name("PosePopAR")
 
     View(PosePopFaceARView.self) {
-      Name("FaceARView")
       Events("onStatusChanged")
       Prop("effect") { (view: PosePopFaceARView, effect: String) in
         view.selectedEffect = effect
@@ -26,7 +25,6 @@ public final class PosePopARModule: Module {
     }
 
     View(PosePopBodyARView.self) {
-      Name("BodyARView")
       Events("onStatusChanged")
       Prop("isActive") { (view: PosePopBodyARView, isActive: Bool) in
         view.isActive = isActive
@@ -37,7 +35,6 @@ public final class PosePopARModule: Module {
     }
 
     View(PosePopPose3DView.self) {
-      Name("Pose3DView")
       Prop("poseJSON") { (view: PosePopPose3DView, poseJSON: String) in
         view.poseJSON = poseJSON
       }
