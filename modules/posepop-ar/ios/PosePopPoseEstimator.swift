@@ -18,7 +18,24 @@ public enum PosePopPoseEstimator {
 
     let request = VNDetectHumanBodyPose3DRequest()
     request.preferBackgroundProcessing = true
-    let handler = VNImageRequestHandler(url: url, options: [.applyOrientationProperty: true])
+    let imageSource = CGImageSourceCreateWithURL(url as CFURL, nil)
+
+let properties = imageSource.flatMap {
+    CGImageSourceCopyPropertiesAtIndex($0, 0, nil)
+}
+
+let rawOrientation =
+    ((properties as? [CFString: Any])?[kCGImagePropertyOrientation] as? NSNumber)?
+    .uint32Value ?? 1
+
+let imageOrientation =
+    CGImagePropertyOrientation(rawValue: rawOrientation) ?? .up
+
+let handler = VNImageRequestHandler(
+    url: url,
+    orientation: imageOrientation,
+    options: [:]
+)
     try handler.perform([request])
 
     guard let observation = request.results?.first else {
@@ -55,7 +72,6 @@ public enum PosePopPoseEstimator {
         "x": Double(position.x),
         "y": Double(position.y),
         "z": Double(position.z),
-        "confidence": Double(point.confidence)
       ])
     }
 

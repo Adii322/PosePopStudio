@@ -177,7 +177,7 @@ public final class PosePopFaceARView: ExpoView, ARSCNViewDelegate, ARSessionDele
         let proportionalScale = max(0.72, min(1.5, CGFloat(eyeDistance / 0.065)))
         let effectScale = Float(proportionalScale * (0.86 + level * 0.28))
         accessory.scale = SCNVector3(effectScale, effectScale, effectScale)
-        accessory.opacity = Float(level)
+        accessory.opacity = CGFloat(level)
         root.addChildNode(accessory)
       }
     }
