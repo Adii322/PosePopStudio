@@ -9,7 +9,9 @@ Pod::Spec.new do |s|
   s.source = { :git => 'https://github.com/expo/expo.git' }
 
   s.platforms = { :ios => '16.4' }
-  s.swift_version = '6.0'
+  # Keep this pod in Swift 5 language mode for compatibility with the
+  # current ARKit / SceneKit delegate implementations under newer Xcode SDKs.
+  s.swift_version = '5.0'
   s.static_framework = true
 
   s.dependency 'ExpoModulesCore'
