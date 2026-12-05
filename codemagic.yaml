@@ -32,17 +32,42 @@ workflows:
       - name: Find Xcode workspace and scheme
         script: |
           set -euo pipefail
-          WORKSPACE=$(find ios -maxdepth 1 -type d -name "*.xcworkspace" -print -quit)
-          if [ -z "$WORKSPACE" ]; then
-            echo "No .xcworkspace found under ios/"
+
+          WORKSPACE="ios/PosePopStudio.xcworkspace"
+          SCHEME="PosePopStudio"
+
+          if [ ! -d "$WORKSPACE" ]; then
+            echo "ERROR: Workspace not found: $WORKSPACE"
             exit 1
           fi
-          echo "Using workspace: $WORKSPACE"
+
           xcodebuild -list -json -workspace "$WORKSPACE" > "$CM_BUILD_DIR/xcode-list.json"
-          SCHEME=$(python3 -c 'import json; d=json.load(open("'"$CM_BUILD_DIR"'/xcode-list.json")); print(d["workspace"]["schemes"][0])')
+
+          python3 - "$CM_BUILD_DIR/xcode-list.json" "$SCHEME" <<'PY'
+          import json
+          import sys
+
+          with open(sys.argv[1]) as f:
+              data = json.load(f)
+
+          schemes = data.get("workspace", {}).get("schemes", [])
+          target = sys.argv[2]
+
+          print("Available schemes:", ", ".join(schemes))
+
+          if target not in schemes:
+              print("ERROR: Required app scheme not found:", target)
+              sys.exit(1)
+
+          print("Verified application scheme:", target)
+          PY
+
           echo "$WORKSPACE" > "$CM_BUILD_DIR/workspace.txt"
           echo "$SCHEME" > "$CM_BUILD_DIR/scheme.txt"
+
+          echo "Using workspace: $WORKSPACE"
           echo "Using scheme: $SCHEME"
+
 
       - name: Compile unsigned iOS application
         script: |
@@ -61,18 +86,43 @@ workflows:
             CODE_SIGN_IDENTITY="" \
             build
 
+
       - name: Package unsigned IPA
         script: |
           set -euo pipefail
-          APP_PATH=$(find "$CM_BUILD_DIR/DerivedData/Build/Products/Release-iphoneos" -maxdepth 1 -type d -name "*.app" -print -quit)
-          if [ -z "$APP_PATH" ]; then
-            echo "No .app product was generated"
+
+          PRODUCTS="$CM_BUILD_DIR/DerivedData/Build/Products/Release-iphoneos"
+          APP_PATH="$PRODUCTS/PosePopStudio.app"
+
+          if [ ! -d "$APP_PATH" ]; then
+            APP_PATH=$(find "$PRODUCTS" -maxdepth 3 -type d -name "PosePopStudio.app" -print -quit)
+          fi
+
+          if [ -z "$APP_PATH" ] || [ ! -d "$APP_PATH" ]; then
+            echo "ERROR: PosePopStudio.app was not generated"
+            echo "Available build products:"
+            find "$PRODUCTS" -maxdepth 2 -type d -name "*.app" -print || true
             exit 1
           fi
+
+          echo "Found application: $APP_PATH"
+
+          BUNDLE_ID=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP_PATH/Info.plist")
+          echo "Bundle ID: $BUNDLE_ID"
+
+          if [ "$BUNDLE_ID" != "com.adi.posepopstudio" ]; then
+            echo "ERROR: Unexpected Bundle ID: $BUNDLE_ID"
+            exit 1
+          fi
+
           mkdir -p "$CM_BUILD_DIR/Payload"
           cp -R "$APP_PATH" "$CM_BUILD_DIR/Payload/"
+
           cd "$CM_BUILD_DIR"
           zip -r PosePopStudio-unsigned.ipa Payload
+
+          echo "IPA package created successfully"
+
 
     artifacts:
       - PosePopStudio-unsigned.ipa
