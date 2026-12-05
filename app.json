@@ -1,25 +1,37 @@
 {
   "expo": {
-    "name": "PosePopStudio",
-    "slug": "PosePopStudio",
-    "version": "1.0.0",
+    "name": "PosePop Studio",
+    "slug": "posepop-studio",
+    "scheme": "posepop",
+    "version": "2.0.0",
     "orientation": "portrait",
-    "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
+    "icon": "./assets/icon.png",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": false,
+      "bundleIdentifier": "com.adi.posepopstudio",
+      "infoPlist": {
+        "NSCameraUsageDescription": "PosePop Studio menggunakan kamera untuk mengambil foto dan menjalankan efek AR wajah serta pelacakan pose.",
+        "NSPhotoLibraryUsageDescription": "PosePop Studio membutuhkan akses galeri untuk memilih foto pose dan foto yang akan diedit.",
+        "NSPhotoLibraryAddUsageDescription": "PosePop Studio menyimpan hasil photo strip dan foto AR ke Photos."
+      }
     },
     "android": {
-      "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
-        "foregroundImage": "./assets/android-icon-foreground.png",
-        "backgroundImage": "./assets/android-icon-background.png",
-        "monochromeImage": "./assets/android-icon-monochrome.png"
-      },
-      "predictiveBackGestureEnabled": false
+      "package": "com.adi.posepopstudio"
     },
-    "web": {
-      "favicon": "./assets/favicon.png"
-    }
+    "plugins": [
+      "expo-camera",
+      "expo-image-picker",
+      "expo-media-library",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": false,
+          "enableBackgroundPlayback": false,
+          "enableBackgroundRecording": false
+        }
+      ],
+      "expo-document-picker"
+    ]
   }
 }

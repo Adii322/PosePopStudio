@@ -3,10 +3,22 @@
   "version": "1.0.0",
   "main": "index.ts",
   "dependencies": {
+    "@react-native-async-storage/async-storage": "2.2.0",
     "expo": "~58.1.1",
+    "expo-camera": "~58.0.14",
+    "expo-file-system": "~58.0.16",
+    "expo-image-picker": "~58.0.10",
+    "expo-media-library": "~58.0.14",
+    "expo-sharing": "~58.0.24",
     "expo-status-bar": "~58.0.5",
+    "lucide-react-native": "^1.87.0",
     "react": "19.3.0",
-    "react-native": "0.88.1"
+    "react-native": "0.88.1",
+    "react-native-svg": "15.16.0",
+    "react-native-view-shot": "^6.1.1",
+    "expo-asset": "~58.0.21",
+    "expo-audio": "~58.0.12",
+    "expo-document-picker": "~58.0.5"
   },
   "devDependencies": {
     "@types/react": "~19.3.0",
@@ -16,7 +28,16 @@
     "start": "expo start",
     "android": "expo start --android",
     "ios": "expo start --ios",
-    "web": "expo start --web"
+    "web": "expo start --web",
+    "doctor": "npx expo-doctor",
+    "check": "npm run check:source && npm run check:expo",
+    "check:source": "node scripts/quality-check.mjs",
+    "check:expo": "npx expo install --check && npx expo-doctor"
   },
-  "private": true
+  "private": true,
+  "expo": {
+    "autolinking": {
+      "nativeModulesDir": "./modules"
+    }
+  }
 }

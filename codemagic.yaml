@@ -1,0 +1,80 @@
+workflows:
+  posepop-ios-unsigned:
+    name: PosePop Studio - iOS unsigned IPA
+    max_build_duration: 120
+    instance_type: mac_mini_m2
+    environment:
+      node: 22.13.1
+      xcode: latest
+      cocoapods: default
+    scripts:
+      - name: Install JavaScript dependencies and synchronize lockfile
+        script: |
+          npm install --no-audit --no-fund
+
+      - name: Run source and Expo diagnostics
+        script: |
+          set -euo pipefail
+          npm run check:source
+          npx expo install --check
+          npx expo-doctor
+
+      - name: Generate iOS native project on macOS
+        script: |
+          npx expo prebuild --platform ios --clean --no-install
+
+      - name: Install CocoaPods
+        script: |
+          cd ios
+          pod install
+          cd ..
+
+      - name: Find Xcode workspace and scheme
+        script: |
+          set -euo pipefail
+          WORKSPACE=$(find ios -maxdepth 1 -type d -name "*.xcworkspace" -print -quit)
+          if [ -z "$WORKSPACE" ]; then
+            echo "No .xcworkspace found under ios/"
+            exit 1
+          fi
+          echo "Using workspace: $WORKSPACE"
+          xcodebuild -list -json -workspace "$WORKSPACE" > "$CM_BUILD_DIR/xcode-list.json"
+          SCHEME=$(python3 -c 'import json; d=json.load(open("'"$CM_BUILD_DIR"'/xcode-list.json")); print(d["workspace"]["schemes"][0])')
+          echo "$WORKSPACE" > "$CM_BUILD_DIR/workspace.txt"
+          echo "$SCHEME" > "$CM_BUILD_DIR/scheme.txt"
+          echo "Using scheme: $SCHEME"
+
+      - name: Compile unsigned iOS application
+        script: |
+          set -euo pipefail
+          WORKSPACE=$(cat "$CM_BUILD_DIR/workspace.txt")
+          SCHEME=$(cat "$CM_BUILD_DIR/scheme.txt")
+          xcodebuild \
+            -workspace "$WORKSPACE" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$CM_BUILD_DIR/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package unsigned IPA
+        script: |
+          set -euo pipefail
+          APP_PATH=$(find "$CM_BUILD_DIR/DerivedData/Build/Products/Release-iphoneos" -maxdepth 1 -type d -name "*.app" -print -quit)
+          if [ -z "$APP_PATH" ]; then
+            echo "No .app product was generated"
+            exit 1
+          fi
+          mkdir -p "$CM_BUILD_DIR/Payload"
+          cp -R "$APP_PATH" "$CM_BUILD_DIR/Payload/"
+          cd "$CM_BUILD_DIR"
+          zip -r PosePopStudio-unsigned.ipa Payload
+
+    artifacts:
+      - PosePopStudio-unsigned.ipa
+      - $CM_BUILD_DIR/xcode-list.json
+      - /tmp/xcodebuild_logs/*.log
