@@ -4,8 +4,8 @@ node_modules/
 coverage/
 dist/
 web-build/
-ios/
-android/
+/ios/
+/android/
 *.log
 .DS_Store
 .env
