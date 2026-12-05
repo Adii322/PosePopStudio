@@ -31,7 +31,7 @@ import { TEMPLATES, TEMPLATE_CATEGORIES, getTemplate, getDefaultPhotoLayout, get
 import { Camera, Images, LayoutGrid, PersonStanding, Users, Zap, RefreshCw, Timer, Sparkles, ScanFace, ChevronRight, ChevronLeft, Check, Heart, SlidersHorizontal, Share2, ImagePlus, Aperture, Film, Palette, Cloud, Star, Eye, Crown, Ticket, Flower2, Download, Focus, Smile, RotateCcw, Trash2, X, Play, ZoomIn, ZoomOut, Replace, ArrowUp, ArrowDown, Crop, CheckCircle2, Layers, Music2, AudioLines } from 'lucide-react-native';
 import {
   NativeFaceARView, NativeBodyARView, NativePose3DView,
-  isPosePopNativeAvailable, isFaceARAvailable, analyzePoseImage, applyPhotoFilter, analyzeTemplate, autoCropPhoto, posePopNativeDiagnostics,
+  isPosePopNativeAvailable, isFaceARAvailable, analyzePoseImage, applyPhotoFilter, analyzeTemplate, posePopNativeDiagnostics,
 } from './modules/posepop-ar/src';
 
 type Screen = 'home' | 'setup' | 'poseSetup' | 'captureSetup' | 'camera' | 'templates' | 'poses' | 'gallery' | 'review' | 'result' | 'faceAR' | 'bodyAR' | 'music' | 'video';
@@ -468,14 +468,21 @@ export default function App() {
   };
 
   const continueToCaptureSetup = () => {
-    const targetCount = mode === 'single' ? 1 : photoCount;
-    const selected = framePoseIds.slice(0, targetCount);
-    if (selected.length < targetCount || selected.some((id) => !id)) {
-      Alert.alert('Pose belum lengkap', 'Pilih panduan pose untuk setiap frame terlebih dahulu.');
-      return;
-    }
     setActiveSetupFrame(0);
     setScreen('captureSetup');
+  };
+
+  const skipCurrentPose = () => {
+    setFramePoseIds((current) => {
+      const next = [...current];
+      next[activePoseFrame] = '';
+      return next;
+    });
+    if (activePoseFrame < (mode === 'single' ? 1 : photoCount) - 1) {
+      setActivePoseFrame((current) => current + 1);
+    } else {
+      continueToCaptureSetup();
+    }
   };
 
   const resetSession = () => {
@@ -592,12 +599,7 @@ export default function App() {
 
     const originalUri = await persistPhoto(result.uri, 'capture-original');
     let processedUri = result.uri;
-    try {
-      const cropped = await autoCropPhoto(processedUri, aspectRatio);
-      if (cropped) processedUri = cropped;
-    } catch (cropError) {
-      console.warn(`Auto crop frame ${frameIndex + 1} gagal; foto asli dipakai:`, cropError);
-    }
+    // Keep the original camera framing; crop/fit is adjusted later in Template Editor.
     if (frameSettings.filterId !== 'none') {
       try {
         processedUri = (await applyPhotoFilter(processedUri, frameSettings.filterId, frameSettings.filterIntensity)) || processedUri;
@@ -734,32 +736,7 @@ export default function App() {
 
   const changeLayoutPreset = async (nextPreset: PhotoLayoutPreset) => {
     if (nextPreset === layoutPreset || customFrame || busy) return;
-    setBusy(true);
-    try {
-      const originals = photos;
-      const transformed: Photo[] = [];
-      for (let index = 0; index < originals.length; index += 1) {
-        const photo = originals[index];
-        const sourceUri = photo.originalUri || photo.uri;
-        const aspectRatio = getPhotoFrameAspectRatio(targetFrameCount, nextPreset, index);
-        let nextUri = sourceUri;
-        try { nextUri = (await autoCropPhoto(sourceUri, aspectRatio)) || sourceUri; }
-        catch (error) { console.warn(`Auto crop layout baru untuk frame ${index + 1} gagal:`, error); }
-        const filter = photo.filterId || 'none';
-        if (filter !== 'none') {
-          try { nextUri = (await applyPhotoFilter(nextUri, filter, photo.filterIntensity ?? 0.78)) || nextUri; }
-          catch (error) { console.warn(`Filter ulang frame ${index + 1} gagal:`, error); }
-        }
-        const storedUri = await persistPhoto(nextUri, 'layout-recrop');
-        transformed.push({ ...photo, uri: storedUri, frameAspectRatio: aspectRatio, fitMode: 'cover' });
-      }
-      setPhotos(transformed);
-      setLayoutPreset(nextPreset);
-    } catch (error: any) {
-      Alert.alert('Layout tidak dapat diubah', error?.message || 'Gunakan layout sebelumnya atau coba lagi.');
-    } finally {
-      setBusy(false);
-    }
+    setLayoutPreset(nextPreset);
   };
 
   const replaceSelectedPhoto = async () => {
@@ -1145,7 +1122,8 @@ export default function App() {
         </View>
         <View style={styles.wizardActionRow}>
           <Pressable style={styles.secondaryWideButton} onPress={() => { if (activePoseFrame > 0) setActivePoseFrame(activePoseFrame - 1); else setScreen('setup'); }}><Text style={styles.secondaryWideText}>Kembali</Text></Pressable>
-          <Pressable style={[styles.primaryButton, { flex: 1 }]} onPress={() => { if (activePoseFrame < targetCount - 1) setActivePoseFrame(activePoseFrame + 1); else continueToCaptureSetup(); }}><Text style={styles.primaryButtonText}>{activePoseFrame < targetCount - 1 ? 'Pose frame berikutnya' : 'Lanjut pengaturan'}</Text><ChevronRight size={17} color="#FFFFFF"/></Pressable>
+          <Pressable style={styles.secondaryWideButton} onPress={skipCurrentPose}><Text style={styles.secondaryWideText}>Lewati pose</Text></Pressable>
+          <Pressable style={[styles.primaryButton, { flex: 1 }]} onPress={() => { if (activePoseFrame < targetCount - 1) setActivePoseFrame(activePoseFrame + 1); else continueToCaptureSetup(); }}><Text style={styles.primaryButtonText}>{activePoseFrame < targetCount - 1 ? 'Berikutnya' : 'Lanjut'}</Text><ChevronRight size={17} color="#FFFFFF"/></Pressable>
         </View>
       </ScrollView>
     );
@@ -1154,7 +1132,6 @@ export default function App() {
   const renderCaptureSetup = () => {
     const frameCount = targetFrameCount;
     const currentPose = ALL_POSES.find((pose) => pose.id === framePoseIds[activeSetupFrame]);
-    const aspectRatio = getFrameAspectRatio(activeSetupFrame);
     const previewUsesFaceAR = setupFrameSettings.faceFxEnabled && NativeFaceARView && isFaceARAvailable;
     return (
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.pageContent}>
@@ -1198,8 +1175,7 @@ export default function App() {
             <View style={styles.permissionBox}><Camera size={28} color={BLUE}/><Text style={styles.permissionTitle}>Izin kamera diperlukan</Text><Pressable onPress={requestCameraPermission} style={styles.primaryButton}><Text style={styles.primaryButtonText}>Aktifkan kamera</Text></Pressable></View>
           )}
           <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: getFilter(setupFrameSettings.filterId).tint }]}/>
-          <View pointerEvents="none" style={styles.cropGuideOverlay}><View style={[styles.captureSetupCropGuide, { aspectRatio }]}/></View>
-          <View style={styles.captureSetupPreviewTop}><Text style={styles.captureSetupPreviewBadge}>PREVIEW FRAME {activeSetupFrame + 1} / {frameCount}</Text><Text style={styles.captureSetupPreviewBadge}>{aspectRatio.toFixed(2)} : 1</Text></View>
+          <View style={styles.captureSetupPreviewTop}><Text style={styles.captureSetupPreviewBadge}>PREVIEW FRAME {activeSetupFrame + 1} / {frameCount}</Text></View>
           {currentPose ? <View pointerEvents="none" style={styles.captureSetupPoseLabel}><Text style={styles.captureSetupPoseText}>{currentPose.name} · {currentPose.hint}</Text></View> : null}
           {setupFrameSettings.faceFxEnabled && !isFaceARAvailable ? <View style={styles.captureSetupNativeNote}><Text style={styles.captureSetupNativeNoteText}>Aksesori AR live membutuhkan build native iOS PosePop yang memuat Face Tracking.</Text></View> : null}
         </View>
@@ -1225,7 +1201,6 @@ export default function App() {
           <Text style={styles.helpCaption}>{isFaceARAvailable ? (faceStatus === 'tracking' ? 'Wajah terdeteksi. Aksesori akan ikut tersimpan pada frame ini.' : 'Aksesori dipilih khusus untuk frame ini; arahkan wajah ke kamera saat preview.') : 'Untuk aksesori yang menempel pada wajah, gunakan IPA native iOS terbaru dan perangkat yang mendukung Face Tracking.'}</Text>
         </View>
 
-        <View style={styles.infoNote}><Crop size={18} color={BLUE}/><Text style={styles.infoNoteText}>Panduan crop mengikuti rasio slot bingkai ({aspectRatio.toFixed(2)}:1). Auto crop mencoba menjaga area tubuh/wajah tetap masuk sebelum foto ditempatkan ke frame.</Text></View>
         <View style={styles.wizardActionRow}>
           <Pressable style={styles.secondaryWideButton} onPress={() => setScreen('poseSetup')}><Text style={styles.secondaryWideText}>Kembali</Text></Pressable>
           <Pressable style={[styles.primaryButton, { flex: 1 }]} onPress={() => { setCameraReady(false); setRetakeIndex(null); setSequenceStep(0); setScreen('camera'); }}><Camera size={17} color="#FFFFFF"/><Text style={styles.primaryButtonText}>Mulai Sesi Foto</Text><ChevronRight size={17} color="#FFFFFF"/></Pressable>
@@ -1236,7 +1211,6 @@ export default function App() {
 
   const renderCamera = () => {
     const frameNumber = Math.min(targetFrameCount, captureFrameIndex + 1);
-    const aspectRatio = getFrameAspectRatio(captureFrameIndex);
     const useNativeFaceAR = cameraFrameSettings.faceFxEnabled && NativeFaceARView && isFaceARAvailable;
     const exitCapture = () => {
       if (photos.length > 0) { setReviewIndex(0); setScreen('review'); }
@@ -1291,7 +1265,6 @@ export default function App() {
           )}
           <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: getFilter(cameraFrameSettings.filterId).tint }]}/>
           {renderPoseOverlay()}
-          <View pointerEvents="none" style={styles.cropGuideOverlay}><View style={[styles.cameraAutoCropGuide, { aspectRatio }]}/></View>
           <View pointerEvents="none" style={styles.viewfinderCorners}>
             <View style={[styles.corner, styles.cornerTL]} /><View style={[styles.corner, styles.cornerTR]} /><View style={[styles.corner, styles.cornerBL]} /><View style={[styles.corner, styles.cornerBR]} />
           </View>
@@ -1652,10 +1625,10 @@ export default function App() {
         <View style={{ flex: 1 }}><Text style={styles.pageTitle}>Template Editor</Text><Text style={styles.pageSubtitle}>Atur desain dan crop tiap foto sebelum simpan.</Text></View>
       </View>
       <View style={styles.stripStage}>
-        <ViewShot ref={stripRef} options={{ format: 'jpg', quality: 1, result: 'tmpfile', pixelRatio: 3 }}>
+        <ViewShot ref={stripRef} options={{ format: 'jpg', quality: 1, result: 'tmpfile' }}>
           <PhotoStripCanvas template={selectedTemplate} photos={photos} photoCount={mode === 'single' ? 1 : photoCount} caption={caption} sticker={sticker} filterTint="transparent" layoutPreset={layoutPreset} headline={templateHeadline} printDate={printDate} showDate={showPrintDate} showFrameNumbers={showFrameNumbers} customFrame={customFrame}/>
         </ViewShot>
-        <View style={styles.previewCanvasMeta}><CheckCircle2 size={13} color="#4AAE87"/><Text style={styles.previewCanvasMetaText}>Preview komposisi · output dirender 3×</Text></View>
+        <View style={styles.previewCanvasMeta}><CheckCircle2 size={13} color="#4AAE87"/><Text style={styles.previewCanvasMetaText}>Preview komposisi · resolusi mengikuti perangkat</Text></View>
       </View>
 
       {photos.length < targetFrameCount ? <View style={styles.incompleteNote}><Text style={styles.infoNoteText}>Baru {photos.length} dari {targetFrameCount} foto. Kembali ke kamera untuk melengkapi strip.</Text><Pressable onPress={() => setScreen('camera')}><Text style={styles.link}>Lanjut foto ›</Text></Pressable></View> : null}
@@ -1734,7 +1707,7 @@ export default function App() {
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="dark-content" backgroundColor="#F4F7FC" />
+      <StatusBar barStyle="dark-content" />
       <View style={styles.app}>
         {screen === 'home' ? renderHome() : null}
         {screen === 'setup' ? renderSetup() : null}
@@ -1850,7 +1823,7 @@ const styles = StyleSheet.create({
   permissionIcon: { width: 66, height: 66, borderRadius: 22, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#DCEBFA', alignItems: 'center', justifyContent: 'center' },
   permissionTitle: { color: DEEP, fontWeight: '900', fontSize: 15, marginTop: 12 },
   permissionText: { color: MUTED, fontSize: 10, textAlign: 'center', marginTop: 6, lineHeight: 15 },
-  viewfinderCorners: { ...StyleSheet.absoluteFillObject, padding: 16 },
+  viewfinderCorners: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, padding: 16 },
   corner: { width: 23, height: 23, borderColor: 'rgba(255,255,255,0.88)', position: 'absolute' },
   cornerTL: { top: 16, left: 16, borderTopWidth: 3, borderLeftWidth: 3, borderTopLeftRadius: 8 },
   cornerTR: { top: 16, right: 16, borderTopWidth: 3, borderRightWidth: 3, borderTopRightRadius: 8 },
@@ -1869,7 +1842,7 @@ const styles = StyleSheet.create({
   duoFigureLeft: { width: '50%', height: '100%' },
   duoFigureRight: { width: '50%', height: '100%' },
   groupGuide: { position: 'absolute', bottom: 0, alignSelf: 'center', width: '98%', height: '88%' },
-  countdownOverlay: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(18,35,57,0.25)' },
+  countdownOverlay: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(18,35,57,0.25)' },
   countdownText: { color: '#FFFFFF', fontSize: 90, fontWeight: '900', textShadowColor: 'rgba(0,0,0,0.2)', textShadowRadius: 12 },
   zoomRow: { position: 'absolute', bottom: 16, alignSelf: 'center', flexDirection: 'row', backgroundColor: 'rgba(26,38,57,0.58)', borderRadius: 22, padding: 4, gap: 2 },
   zoomButton: { paddingHorizontal: 13, paddingVertical: 7, borderRadius: 18 },
@@ -2177,7 +2150,7 @@ const styles = StyleSheet.create({
   layoutPreviewRow: { flexDirection: 'row', gap: 3, flex: 1, width: '100%', minHeight: 0 },
   layoutPreviewSlot: { backgroundColor: '#A8C7F0', borderColor: '#78A8E7', borderWidth: 0.7, borderRadius: 3 },
   captureSetupPreview: { height: 330, maxHeight: 440, minHeight: 260, borderRadius: 22, overflow: 'hidden', backgroundColor: '#CBD5E1', position: 'relative', marginBottom: 16, borderWidth: 2, borderColor: '#FFFFFF' },
-  cropGuideOverlay: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center' },
+  cropGuideOverlay: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, alignItems: 'center', justifyContent: 'center' },
   captureSetupCropGuide: { width: '70%', maxHeight: '88%', borderWidth: 2, borderColor: 'rgba(255,255,255,0.78)', borderStyle: 'dashed', borderRadius: 12 },
   captureSetupPreviewTop: { position: 'absolute', top: 12, left: 12, right: 12, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   captureSetupPreviewBadge: { color: '#FFFFFF', backgroundColor: 'rgba(18,34,56,0.68)', paddingHorizontal: 10, paddingVertical: 7, borderRadius: 14, fontSize: 8, fontWeight: '900' },

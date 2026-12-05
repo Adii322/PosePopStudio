@@ -212,7 +212,7 @@ export const getTemplate = (id: TemplateId): TemplateDefinition =>
 
 export type PhotoLayoutPreset =
   | 'pair-portrait' | 'pair-stack'
-  | 'trio-row' | 'trio-feature'
+  | 'trio-row' | 'trio-feature' | 'trio-stack'
   | 'four-grid' | 'four-stack'
   | 'five-wide-bottom' | 'five-stack'
   | 'six-three-by-two' | 'six-two-by-three'
@@ -224,39 +224,21 @@ export type PhotoGridSlot = { width: number; aspectRatio: number };
 export type PhotoGridRow = { slots: PhotoGridSlot[] };
 
 const fourThreeRatio = 4 / 3; // User-requested 4:3 tiles, not square or extra-wide crops.
-const landscapeRatio = 1.55;
-const mediumLandscapeRatio = 1.18;
+const landscapeRatio = fourThreeRatio;
+const mediumLandscapeRatio = fourThreeRatio;
 
 const layoutOptions: Record<number, { id: PhotoLayoutPreset; label: string }[]> = {
   1: [{ id: 'single', label: 'Satu foto' }],
-  2: [
-    { id: 'pair-portrait', label: 'Berdampingan · 4:3' },
-    { id: 'pair-stack', label: 'Atas & bawah' },
-  ],
-  3: [
-    { id: 'trio-row', label: 'Tiga sejajar · 4:3' },
-    { id: 'trio-feature', label: 'Dua + satu lebar' },
-  ],
+  2: [{ id: 'pair-stack', label: '2 foto · vertikal' }],
+  3: [{ id: 'trio-stack', label: '3 foto · vertikal' }],
   4: [
     { id: 'four-grid', label: '2 × 2' },
-    { id: 'four-stack', label: 'Empat vertikal' },
+    { id: 'four-stack', label: '4 foto · vertikal' },
   ],
-  5: [
-    { id: 'five-wide-bottom', label: '4 kotak + 1 landscape' },
-    { id: 'five-stack', label: 'Lima vertikal' },
-  ],
-  6: [
-    { id: 'six-three-by-two', label: '3 + 3' },
-    { id: 'six-two-by-three', label: '2 × 3' },
-  ],
-  7: [
-    { id: 'seven-wide-bottom', label: '3 + 3 + landscape' },
-    { id: 'seven-stack', label: 'Tujuh vertikal' },
-  ],
-  8: [
-    { id: 'eight-four-by-two', label: '4 + 4' },
-    { id: 'eight-two-by-four', label: '2 × 4' },
-  ],
+  5: [{ id: 'five-wide-bottom', label: '2 × 2 + 1 bawah' }],
+  6: [{ id: 'six-two-by-three', label: '2 × 3 vertikal' }],
+  7: [{ id: 'seven-wide-bottom', label: '2 × 3 + 1 bawah' }],
+  8: [{ id: 'eight-two-by-four', label: '2 × 4 vertikal' }],
 };
 
 export function getPhotoLayoutOptions(count: number) {
@@ -277,16 +259,17 @@ export function getPhotoGrid(count: number, _layout: PhotoSlotLayout = standardL
   let rows: PhotoGridRow[];
 
   switch (selected) {
-    case 'pair-stack': rows = [row(1, 1, mediumLandscapeRatio), row(1, 1, mediumLandscapeRatio)]; break;
+    case 'pair-stack': rows = [row(1, 1, fourThreeRatio), row(1, 1, fourThreeRatio)]; break;
     case 'trio-row': rows = [row(3, 0.315, fourThreeRatio)]; break;
+    case 'trio-stack': rows = [row(1, 1, fourThreeRatio), row(1, 1, fourThreeRatio), row(1, 1, fourThreeRatio)]; break;
     case 'trio-feature': rows = [row(1, 1, landscapeRatio), row(2, 0.48, fourThreeRatio)]; break;
-    case 'four-stack': rows = [row(1, 1, mediumLandscapeRatio), row(1, 1, mediumLandscapeRatio), row(1, 1, mediumLandscapeRatio), row(1, 1, mediumLandscapeRatio)]; break;
+    case 'four-stack': rows = [row(1, 1, fourThreeRatio), row(1, 1, fourThreeRatio), row(1, 1, fourThreeRatio), row(1, 1, fourThreeRatio)]; break;
     case 'five-stack': rows = Array.from({ length: 5 }, () => row(1, 1, mediumLandscapeRatio)); break;
-    case 'five-wide-bottom': rows = [row(2, 0.48, fourThreeRatio), row(2, 0.48, fourThreeRatio), row(1, 1, landscapeRatio)]; break;
+    case 'five-wide-bottom': rows = [row(2, 0.48, fourThreeRatio), row(2, 0.48, fourThreeRatio), row(1, 1, fourThreeRatio)]; break;
     case 'six-three-by-two': rows = [row(3, 0.315, fourThreeRatio), row(3, 0.315, fourThreeRatio)]; break;
     case 'six-two-by-three': rows = [row(2, 0.48, fourThreeRatio), row(2, 0.48, fourThreeRatio), row(2, 0.48, fourThreeRatio)]; break;
-    case 'seven-stack': rows = Array.from({ length: 7 }, () => row(1, 1, mediumLandscapeRatio)); break;
-    case 'seven-wide-bottom': rows = [row(3, 0.315, fourThreeRatio), row(3, 0.315, fourThreeRatio), row(1, 1, landscapeRatio)]; break;
+    case 'seven-stack': rows = Array.from({ length: 7 }, () => row(1, 1, fourThreeRatio)); break;
+    case 'seven-wide-bottom': rows = [row(2, 0.48, fourThreeRatio), row(2, 0.48, fourThreeRatio), row(2, 0.48, fourThreeRatio), row(1, 1, fourThreeRatio)]; break;
     case 'eight-four-by-two': rows = [row(4, 0.235, fourThreeRatio), row(4, 0.235, fourThreeRatio)]; break;
     case 'eight-two-by-four': rows = [row(2, 0.48, fourThreeRatio), row(2, 0.48, fourThreeRatio), row(2, 0.48, fourThreeRatio), row(2, 0.48, fourThreeRatio)]; break;
     case 'pair-portrait': rows = [row(2, 0.48, fourThreeRatio)]; break;

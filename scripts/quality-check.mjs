@@ -46,11 +46,13 @@ if (!codemagic.includes('PosePopStudio.app')) errors.push('Langkah Package IPA h
 
 const appSource = fs.readFileSync(path.join(root, 'App.tsx'), 'utf8');
 const catalogSource = fs.readFileSync(path.join(root, 'src/templates/catalog.ts'), 'utf8');
-for (const layoutId of ['pair-portrait', 'trio-row', 'four-grid', 'five-wide-bottom', 'six-three-by-two', 'seven-wide-bottom', 'eight-four-by-two']) {
+for (const layoutId of ['pair-stack', 'trio-stack', 'four-grid', 'four-stack', 'five-wide-bottom', 'six-two-by-three', 'seven-wide-bottom', 'eight-two-by-four']) {
   if (!catalogSource.includes(`'${layoutId}'`)) errors.push(`Preset layout tidak ditemukan: ${layoutId}`);
 }
 if (!catalogSource.includes('const fourThreeRatio = 4 / 3')) errors.push('Slot standar harus memakai rasio 4:3.');
-if (!appSource.includes('autoCropPhoto(processedUri, aspectRatio)')) errors.push('Capture harus menjalankan auto crop sesuai rasio frame aktif.');
+if (appSource.includes('autoCropPhoto(processedUri, aspectRatio)')) errors.push('Auto crop tidak boleh dijalankan saat capture; crop dilakukan di Template Editor.');
+if (!appSource.includes('Lewati pose')) errors.push('Wizard pose harus menyediakan opsi Lewati pose.');
+if (!fs.existsSync(path.join(root, 'tsconfig.json'))) errors.push('tsconfig.json belum tersedia untuk resolusi TypeScript di editor.');
 if (!appSource.includes('LayoutPreview count={selectedCount}')) errors.push('Pilihan template setup harus menampilkan pratinjau layout sesuai jumlah foto.');
 if (appSource.includes('Filter foto') || appSource.includes('Kekuatan efek')) errors.push('Kontrol filter foto/strength harus tetap berada di luar Template Editor.');
 

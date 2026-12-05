@@ -372,7 +372,7 @@ export default function MusicStudio({ initialConfig, onApply, onBack }: MusicStu
               setSelectedTrack(null);
               setTrimStart(0);
               setTrimEnd(0);
-              await AsyncStorage.deleteItem(MIX_KEY);
+              await AsyncStorage.removeItem(MIX_KEY);
               onApply(null);
             }
           } catch (error: any) {
@@ -386,7 +386,7 @@ export default function MusicStudio({ initialConfig, onApply, onBack }: MusicStu
   const applyToProject = async () => {
     try {
       if (!selectedTrack) {
-        await AsyncStorage.deleteItem(MIX_KEY);
+        await AsyncStorage.removeItem(MIX_KEY);
         onApply(null);
         Alert.alert('Musik dilepas', 'Project photobooth akan berjalan tanpa soundtrack.');
         return;
@@ -540,7 +540,7 @@ export default function MusicStudio({ initialConfig, onApply, onBack }: MusicStu
           </View>
 
           <Pressable onPress={applyToProject} style={styles.applyButton}><Save size={17} color="#FFFFFF"/><Text style={styles.applyButtonText}>Simpan soundtrack untuk video</Text></Pressable>
-          <Pressable onPress={() => { player.pause(); setSelectedTrack(null); setTrimStart(0); setTrimEnd(0); void AsyncStorage.deleteItem(MIX_KEY); onApply(null); }} style={styles.removeMusicLink}><Text style={styles.removeMusicText}>Lepas soundtrack dari project</Text></Pressable>
+          <Pressable onPress={() => { player.pause(); setSelectedTrack(null); setTrimStart(0); setTrimEnd(0); void AsyncStorage.removeItem(MIX_KEY); onApply(null); }} style={styles.removeMusicLink}><Text style={styles.removeMusicText}>Lepas soundtrack dari project</Text></Pressable>
         </View>
       ) : null}
 
