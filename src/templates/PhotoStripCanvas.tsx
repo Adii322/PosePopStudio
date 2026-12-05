@@ -6,7 +6,10 @@ import {
   Plane, Sparkles, Star, Ticket, type LucideProps,
 } from 'lucide-react-native';
 import type { ComponentType } from 'react';
-import { getPhotoGrid, type TemplateDefinition, type TemplateDecoration } from './catalog';
+import { getPhotoGrid, type PhotoLayoutPreset, type TemplateDefinition, type TemplateDecoration } from './catalog';
+
+export type CustomFrameSlot = { x: number; y: number; width: number; height: number };
+export type CustomPhotoFrame = { uri: string; width: number; height: number; slots: CustomFrameSlot[]; name?: string };
 
 export type EditablePhoto = {
   id: string;
@@ -18,6 +21,7 @@ export type EditablePhoto = {
   cropX?: number;
   cropY?: number;
   fitMode?: 'cover' | 'contain';
+  sticker?: string;
 };
 
 type Props = {
@@ -31,6 +35,8 @@ type Props = {
   headline?: string;
   printDate?: string;
   showDate?: boolean;
+  customFrame?: CustomPhotoFrame | null;
+  layoutPreset?: PhotoLayoutPreset;
 };
 
 const DECOR_ICONS: Record<TemplateDecoration, ComponentType<LucideProps>> = {
@@ -260,14 +266,13 @@ function ForegroundDecoration({ template, height }: { template: TemplateDefiniti
 }
 
 function PhotoSlot({
-  photo, index, template, filterTint, sticker, height, showFrameNumber,
+  photo, index, template, filterTint, sticker, showFrameNumber,
 }: {
   photo: EditablePhoto;
   index: number;
   template: TemplateDefinition;
   filterTint: string;
   sticker: string;
-  height: number;
   showFrameNumber: boolean;
 }) {
   const zoom = Math.max(1, Math.min(2.2, photo.cropZoom || 1));
@@ -277,7 +282,7 @@ function PhotoSlot({
   return (
     <View style={[
       styles.photoSlot,
-      { height, backgroundColor: template.paper, borderColor: template.border },
+      { backgroundColor: template.paper, borderColor: template.border },
       frameStyle === 'ticket' && styles.ticketSlot,
       frameStyle === 'film' && styles.filmSlot,
       frameStyle === 'editorial' && styles.editorialSlot,
@@ -320,20 +325,50 @@ function HeaderIcon({ template }: { template: TemplateDefinition }) {
 }
 
 export default function PhotoStripCanvas({
-  template, photos, photoCount, caption, sticker, filterTint, showFrameNumbers = true, headline, printDate, showDate = true,
+  template, photos, photoCount, caption, sticker, filterTint, showFrameNumbers = true, headline, printDate, showDate = true, customFrame, layoutPreset,
 }: Props) {
   const visiblePhotos = photos.slice(0, Math.max(1, photoCount));
   const { width: windowWidth } = useWindowDimensions();
   const canvasWidth = Math.max(280, Math.min(340, windowWidth - 58));
-  const grid = useMemo(() => getPhotoGrid(photoCount, template.slotLayout), [photoCount, template.slotLayout]);
+  const grid = useMemo(() => getPhotoGrid(photoCount, template.slotLayout, customFrame ? undefined : layoutPreset), [photoCount, template.slotLayout, layoutPreset, customFrame]);
   const hasLayer = (id: string) => template.layers.some((layer) => layer.id === id);
   const headerHeight = 100;
   const footerHeight = 80;
-  const gridHeight = grid.rows * grid.slotHeight + (grid.rows - 1) * template.slotLayout.gap;
+  const gridContentWidth = canvasWidth - 26;
+  const gridHeight = grid.rows.reduce((total, rowItem) => {
+    const firstSlot = rowItem.slots[0];
+    const totalWeight = rowItem.slots.reduce((sum, slot) => sum + slot.width, 0);
+    const rowAvailableWidth = gridContentWidth - Math.max(0, rowItem.slots.length - 1) * template.slotLayout.gap;
+    const firstSlotWidth = rowAvailableWidth * firstSlot.width / Math.max(0.001, totalWeight);
+    return total + (firstSlotWidth / firstSlot.aspectRatio);
+  }, 0) + Math.max(0, grid.rows.length - 1) * template.slotLayout.gap;
   const canvasHeight = headerHeight + gridHeight + footerHeight + 52;
   const Icon = DECOR_ICONS[template.decoration];
   const typographyLayer = template.layers.find((layer) => layer.type === 'typography');
   const titleStyle = typographyLayer?.type === 'typography' ? typographyLayer.titleStyle : 'display';
+
+  if (customFrame) {
+    const customHeight = Math.max(180, Math.round(canvasWidth * customFrame.height / Math.max(1, customFrame.width)));
+    return (
+      <View collapsable={false} style={[styles.customFrameCanvas, { width: canvasWidth, height: customHeight }]}>
+        {customFrame.slots.map((slot, index) => {
+          const photo = visiblePhotos[index];
+          if (!photo) return null;
+          const zoom = photo.cropZoom || 1;
+          const offsetX = (photo.cropX || 0) * 0.75;
+          const offsetY = (photo.cropY || 0) * 0.75;
+          return (
+            <View key={`${photo.id}-${index}`} style={{ position: 'absolute', left: slot.x * canvasWidth, top: slot.y * customHeight, width: slot.width * canvasWidth, height: slot.height * customHeight, overflow: 'hidden' }}>
+              <Image source={{ uri: photo.uri }} resizeMode={photo.fitMode || 'cover'} style={[StyleSheet.absoluteFill, { transform: [{ scale: zoom }, { translateX: offsetX }, { translateY: offsetY }] }]}/>
+              {filterTint !== 'transparent' ? <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: filterTint }]} /> : null}
+              {photo.sticker || (index === 0 || index === visiblePhotos.length - 1 ? sticker : '') ? <Text style={styles.photoSticker}>{photo.sticker || sticker}</Text> : null}
+            </View>
+          );
+        })}
+        <Image source={{ uri: customFrame.uri }} resizeMode="stretch" style={StyleSheet.absoluteFill}/>
+      </View>
+    );
+  }
 
   return (
     <View collapsable={false} style={[styles.canvas, { width: canvasWidth, height: canvasHeight, backgroundColor: template.background, borderColor: template.border }]}>
@@ -350,26 +385,30 @@ export default function PhotoStripCanvas({
       </View> : null}
 
       {hasLayer('photo-slots') ? <View style={[styles.photoGrid, { gap: template.slotLayout.gap }]}>
-        {visiblePhotos.map((photo, index) => {
-          const isCenteredFifth = visiblePhotos.length === 5 && index === 4;
-          return (
-            <View key={photo.id} style={[
-              styles.photoSlotWrap,
-              { width: grid.slotWidth, height: grid.slotHeight },
-              grid.columns === 2 && isCenteredFifth && styles.fifthPhotoCentered,
-            ]}>
-              <PhotoSlot
-                photo={photo}
-                index={index}
-                template={template}
-                filterTint={filterTint}
-                sticker={index === 0 || index === visiblePhotos.length - 1 ? sticker : ''}
-                height={grid.slotHeight}
-                showFrameNumber={showFrameNumbers}
-              />
+        {(() => {
+          let photoIndex = 0;
+          return grid.rows.map((rowItem, rowIndex) => (
+            <View key={`layout-row-${rowIndex}`} style={[styles.photoGridRow, { gap: template.slotLayout.gap }]}>
+              {rowItem.slots.map((slot) => {
+                const index = photoIndex++;
+                const photo = visiblePhotos[index];
+                if (!photo) return <View key={`empty-${index}`} style={{ flex: slot.width, minWidth: 0, aspectRatio: slot.aspectRatio }} />;
+                return (
+                  <View key={photo.id} style={[styles.photoSlotWrap, { flex: slot.width, minWidth: 0, aspectRatio: slot.aspectRatio }] }>
+                    <PhotoSlot
+                      photo={photo}
+                      index={index}
+                      template={template}
+                      filterTint="transparent"
+                      sticker={photo.sticker || (index === 0 || index === visiblePhotos.length - 1 ? sticker : '')}
+                      showFrameNumber={showFrameNumbers}
+                    />
+                  </View>
+                );
+              })}
             </View>
-          );
-        })}
+          ));
+        })()}
       </View> : null}
 
       {hasLayer('decor-foreground') ? <ForegroundDecoration template={template} height={canvasHeight}/> : null}
@@ -386,6 +425,7 @@ export default function PhotoStripCanvas({
 
 const styles = StyleSheet.create({
   canvas: { width: 340, borderWidth: 5, borderRadius: 9, paddingHorizontal: 13, paddingTop: 12, paddingBottom: 10, overflow: 'hidden', alignItems: 'stretch' },
+  customFrameCanvas: { position: 'relative', overflow: 'hidden', backgroundColor: '#F0F3F8', borderRadius: 12 },
   canvasHeader: { minHeight: 100, borderBottomWidth: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 5, paddingBottom: 8, marginBottom: 10 },
   headerOverlineRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginBottom: 6 },
   headerIcon: { width: 24, height: 24, borderRadius: 8, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
@@ -395,10 +435,10 @@ const styles = StyleSheet.create({
   ticketTitle: { fontFamily: 'Georgia', fontSize: 15, letterSpacing: 1.2 },
   handwrittenTitle: { fontStyle: 'italic', letterSpacing: 0.25 },
   canvasSubTitle: { fontSize: 6, fontWeight: '800', letterSpacing: 1.1, textAlign: 'center', marginTop: 5 },
-  photoGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-start' },
-  photoSlotWrap: { flexGrow: 0, flexShrink: 0 },
-  fifthPhotoCentered: { marginLeft: '25.8%' },
-  photoSlot: { flex: 1, width: '100%', padding: 5, borderWidth: 2, borderRadius: 7, overflow: 'hidden' },
+  photoGrid: { flexDirection: 'column', alignItems: 'stretch' },
+  photoGridRow: { width: '100%', flexDirection: 'row', justifyContent: 'center', alignItems: 'stretch' },
+  photoSlotWrap: { minWidth: 0 },
+  photoSlot: { flex: 1, width: '100%', height: '100%', padding: 5, borderWidth: 2, borderRadius: 7, overflow: 'hidden' },
   ticketSlot: { borderStyle: 'dashed', borderWidth: 1.5, borderRadius: 3 },
   filmSlot: { borderRadius: 1, borderWidth: 3, padding: 4 },
   editorialSlot: { borderRadius: 0, borderWidth: 1, padding: 3 },

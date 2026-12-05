@@ -8,7 +8,7 @@
     "userInterfaceStyle": "light",
     "icon": "./assets/icon.png",
     "ios": {
-      "supportsTablet": false,
+      "supportsTablet": true,
       "bundleIdentifier": "com.adi.posepopstudio",
       "infoPlist": {
         "NSCameraUsageDescription": "PosePop Studio menggunakan kamera untuk mengambil foto dan menjalankan efek AR wajah serta pelacakan pose.",

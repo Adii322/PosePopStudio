@@ -28,11 +28,31 @@ for (const dependency of expectedDependencies) {
 if (app.ios?.bundleIdentifier !== 'com.adi.posepopstudio') {
   errors.push(`Bundle ID berubah/tidak sesuai: ${app.ios?.bundleIdentifier ?? '(kosong)'}`);
 }
+if (app.ios?.supportsTablet !== true) {
+  errors.push('Dukungan iPad belum diaktifkan (ios.supportsTablet harus true).');
+}
 
 const plugins = (app.plugins ?? []).map((plugin) => Array.isArray(plugin) ? plugin[0] : plugin);
 for (const plugin of ['expo-camera', 'expo-audio', 'expo-document-picker', 'expo-media-library']) {
   if (!plugins.includes(plugin)) errors.push(`Config plugin belum terdaftar: ${plugin}`);
 }
+
+const gitignore = fs.readFileSync(path.join(root, '.gitignore'), 'utf8');
+if (!gitignore.split(/\r?\n/).includes('/ios/')) errors.push('.gitignore harus memakai /ios/ agar folder ios pada local modules tidak diabaikan.');
+if (gitignore.split(/\r?\n/).includes('ios/')) errors.push('.gitignore masih memiliki aturan ios/ yang mengabaikan semua folder ios, termasuk native local modules.');
+const codemagic = fs.readFileSync(path.join(root, 'codemagic.yaml'), 'utf8');
+if (!codemagic.includes('SCHEME="PosePopStudio"')) errors.push('Codemagic harus memilih Xcode scheme PosePopStudio secara eksplisit.');
+if (!codemagic.includes('PosePopStudio.app')) errors.push('Langkah Package IPA harus mencari PosePopStudio.app secara spesifik.');
+
+const appSource = fs.readFileSync(path.join(root, 'App.tsx'), 'utf8');
+const catalogSource = fs.readFileSync(path.join(root, 'src/templates/catalog.ts'), 'utf8');
+for (const layoutId of ['pair-portrait', 'trio-row', 'four-grid', 'five-wide-bottom', 'six-three-by-two', 'seven-wide-bottom', 'eight-four-by-two']) {
+  if (!catalogSource.includes(`'${layoutId}'`)) errors.push(`Preset layout tidak ditemukan: ${layoutId}`);
+}
+if (!catalogSource.includes('const fourThreeRatio = 4 / 3')) errors.push('Slot standar harus memakai rasio 4:3.');
+if (!appSource.includes('autoCropPhoto(processedUri, aspectRatio)')) errors.push('Capture harus menjalankan auto crop sesuai rasio frame aktif.');
+if (!appSource.includes('LayoutPreview count={selectedCount}')) errors.push('Pilihan template setup harus menampilkan pratinjau layout sesuai jumlah foto.');
+if (appSource.includes('Filter foto') || appSource.includes('Kekuatan efek')) errors.push('Kontrol filter foto/strength harus tetap berada di luar Template Editor.');
 
 const audioPlugin = (app.plugins ?? []).find((plugin) => Array.isArray(plugin) && plugin[0] === 'expo-audio');
 if (audioPlugin && (audioPlugin[1]?.microphonePermission !== false || audioPlugin[1]?.enableBackgroundPlayback !== false)) {
@@ -44,9 +64,14 @@ const requiredFiles = [
   'src/music/MusicStudio.tsx',
   'src/video/VideoStudio.tsx',
   'modules/posepop-ar/expo-module.config.json',
+  'modules/posepop-ar/ios/PosePopTemplateScanner.swift',
+  'modules/posepop-ar/ios/PosePopAutoCropper.swift',
   'modules/posepop-video/expo-module.config.json',
   'modules/posepop-video/ios/PosePopVideoModule.swift',
   'modules/posepop-video/src/index.ts',
+  'src/templates/PhotoStripCanvas.tsx',
+  ...Array.from({ length: 6 }, (_, index) => `assets/poses/group-duo-${String(index + 1).padStart(2, '0')}.png`),
+  ...Array.from({ length: 6 }, (_, index) => `assets/poses/group-trio-${String(index + 1).padStart(2, '0')}.png`),
 ];
 for (const relativePath of requiredFiles) {
   if (!fs.existsSync(path.join(root, relativePath))) errors.push(`File project tidak ditemukan: ${relativePath}`);

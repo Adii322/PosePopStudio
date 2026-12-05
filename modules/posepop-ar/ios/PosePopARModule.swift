@@ -47,5 +47,13 @@ public final class PosePopARModule: Module {
     AsyncFunction("applyPhotoFilter") { (uri: String, filter: String, intensity: Double) throws -> String in
       try PosePopPhotoFilter.render(uri: uri, filter: filter, intensity: intensity)
     }
+
+    AsyncFunction("autoCropPhoto") { (uri: String, aspectRatio: Double) throws -> String in
+      try PosePopAutoCropper.render(uri: uri, targetAspectRatio: aspectRatio)
+    }
+
+    AsyncFunction("analyzeTemplate") { (uri: String) throws -> [String: Any] in
+      try PosePopTemplateScanner.analyze(uri: uri)
+    }
   }
 }

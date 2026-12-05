@@ -8,5 +8,3 @@ web-build/
 /android/
 *.log
 .DS_Store
-.env
-.env.*

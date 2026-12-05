@@ -12,6 +12,7 @@ import {
   Text,
   TextInput,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
@@ -26,22 +27,26 @@ import PhotoStripCanvas from './src/templates/PhotoStripCanvas';
 import MusicStudio from './src/music/MusicStudio';
 import type { MusicMixConfig } from './src/music/types';
 import VideoStudio from './src/video/VideoStudio';
-import { TEMPLATES, TEMPLATE_CATEGORIES, getTemplate, type TemplateId, type TemplateCategory } from './src/templates/catalog';
+import { TEMPLATES, TEMPLATE_CATEGORIES, getTemplate, getDefaultPhotoLayout, getPhotoLayoutOptions, getPhotoFrameAspectRatio, getPhotoGrid, type TemplateId, type TemplateCategory, type PhotoLayoutPreset } from './src/templates/catalog';
 import { Camera, Images, LayoutGrid, PersonStanding, Users, Zap, RefreshCw, Timer, Sparkles, ScanFace, ChevronRight, ChevronLeft, Check, Heart, SlidersHorizontal, Share2, ImagePlus, Aperture, Film, Palette, Cloud, Star, Eye, Crown, Ticket, Flower2, Download, Focus, Smile, RotateCcw, Trash2, X, Play, ZoomIn, ZoomOut, Replace, ArrowUp, ArrowDown, Crop, CheckCircle2, Layers, Music2, AudioLines } from 'lucide-react-native';
 import {
   NativeFaceARView, NativeBodyARView, NativePose3DView,
-  isPosePopNativeAvailable, isFaceARAvailable, analyzePoseImage, applyPhotoFilter,
+  isPosePopNativeAvailable, isFaceARAvailable, analyzePoseImage, applyPhotoFilter, analyzeTemplate, autoCropPhoto, posePopNativeDiagnostics,
 } from './modules/posepop-ar/src';
 
-type Screen = 'camera' | 'templates' | 'poses' | 'gallery' | 'review' | 'result' | 'faceAR' | 'bodyAR' | 'music' | 'video';
+type Screen = 'home' | 'setup' | 'poseSetup' | 'captureSetup' | 'camera' | 'templates' | 'poses' | 'gallery' | 'review' | 'result' | 'faceAR' | 'bodyAR' | 'music' | 'video';
 type CaptureMode = 'single' | 'strip';
 type Facing = 'front' | 'back';
 type CaptureFlow = 'manual' | 'automatic';
+type PoseMode = 'solo' | 'duo' | 'trio';
+type CustomFrameSlot = { x: number; y: number; width: number; height: number };
+type CustomFrame = { uri: string; width: number; height: number; slots: CustomFrameSlot[]; name: string };
 type FilterId = 'none' | 'cream' | 'blush' | 'dream' | 'film' | 'chrome' | 'noir' | 'fade' | 'vivid';
 type PoseJoint = { name: string; x: number; y: number; z: number; confidence?: number };
 type Pose = { id: string; name: string; hint: string; source: ImageSourcePropType };
-type Photo = { id: string; uri: string; width?: number; height?: number; source?: 'camera' | 'library'; cropZoom?: number; cropX?: number; cropY?: number; fitMode?: 'cover' | 'contain' };
+type Photo = { id: string; uri: string; width?: number; height?: number; source?: 'camera' | 'library'; cropZoom?: number; cropX?: number; cropY?: number; fitMode?: 'cover' | 'contain'; sticker?: string; frameAspectRatio?: number; originalUri?: string; filterId?: FilterId; filterIntensity?: number };
 type SavedItem = { id: string; uri: string; createdAt: string; title: string };
+type FrameCaptureSettings = { filterId: FilterId; filterIntensity: number; faceFxEnabled: boolean; faceEffect: string; faceEffectMode: FaceEffectMode; faceEffectIntensity: number; sticker: string };
 
 const BLUE = palette.brand;
 const DEEP = palette.ink;
@@ -57,6 +62,25 @@ const POSES: Pose[] = [
   { id: 'pose-05', name: 'Cute cheeks', hint: 'Kedua tangan di pipi', source: require('./assets/poses/pose-05.png') },
   { id: 'pose-06', name: 'Soft sit', hint: 'Pose duduk yang santai', source: require('./assets/poses/pose-06.png') },
 ];
+
+const DUO_POSES: Pose[] = [
+  { id: 'duo-01', name: 'Duo · Thumbs Up', hint: 'Berdiri berdampingan dan acungkan jempol', source: require('./assets/poses/group-duo-01.png') },
+  { id: 'duo-02', name: 'Duo · Heart', hint: 'Buat simbol hati bersama di depan dada', source: require('./assets/poses/group-duo-02.png') },
+  { id: 'duo-03', name: 'Duo · Back to Back', hint: 'Berdiri saling membelakangi dengan pose santai', source: require('./assets/poses/group-duo-03.png') },
+  { id: 'duo-04', name: 'Duo · High Five', hint: 'Angkat tangan dan lakukan high-five', source: require('./assets/poses/group-duo-04.png') },
+  { id: 'duo-05', name: 'Duo · Peace', hint: 'Berikan peace sign ke arah kamera', source: require('./assets/poses/group-duo-05.png') },
+  { id: 'duo-06', name: 'Duo · Squat', hint: 'Pose rendah yang kompak bersama', source: require('./assets/poses/group-duo-06.png') },
+];
+
+const TRIO_POSES: Pose[] = [
+  { id: 'trio-01', name: 'Trio · Heart Group', hint: 'Berdiri rapat membentuk komposisi hati', source: require('./assets/poses/group-trio-01.png') },
+  { id: 'trio-02', name: 'Trio · Victory', hint: 'Tiga orang menunjukkan pose kemenangan', source: require('./assets/poses/group-trio-02.png') },
+  { id: 'trio-03', name: 'Trio · Back to Back', hint: 'Bertiga dalam pose saling mengisi', source: require('./assets/poses/group-trio-03.png') },
+  { id: 'trio-04', name: 'Trio · Triangle', hint: 'Susun posisi bertingkat seperti segitiga', source: require('./assets/poses/group-trio-04.png') },
+  { id: 'trio-05', name: 'Trio · Fun Pose', hint: 'Pose ceria dengan variasi tangan', source: require('./assets/poses/group-trio-05.png') },
+  { id: 'trio-06', name: 'Trio · Squat Group', hint: 'Pose jongkok bersama untuk foto lucu', source: require('./assets/poses/group-trio-06.png') },
+];
+const ALL_POSES = [...POSES, ...DUO_POSES, ...TRIO_POSES];
 
 const FILTERS: { id: FilterId; name: string; tint: string; icon: React.ComponentType<any>; note: string }[] = [
   { id: 'none', name: 'Original', tint: 'transparent', icon: Aperture, note: 'Warna asli' },
@@ -166,7 +190,7 @@ const BUILTIN_POSES: Record<string, PoseJoint[]> = {
   ],
 };
 const STICKERS = ['♡', '✦', '୨୧', '૮₍ ˶ᵔ ᵕ ᵔ˶ ₎ა', '🐰', '🐻', '🌷', '🦋', '🍒', '⭐', '☁️', '🎀', '😽', '💗'];
-const COUNTS = [2, 3, 4, 5, 6];
+const COUNTS = [2, 3, 4, 5, 6, 7, 8];
 
 const getFilter = (id: FilterId) => FILTERS.find((item) => item.id === id) || FILTERS[0];
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -205,10 +229,10 @@ function PhotoTile({ photo, filter, sticker, height = 122 }: { photo: Photo; fil
   );
 }
 
-function TemplateCard({ item, selected, onPress, count = 4 }: { item: (typeof TEMPLATES)[number]; selected: boolean; onPress: () => void; count?: number }) {
+function TemplateCard({ item, selected, onPress, count = 4, layoutPreset }: { item: (typeof TEMPLATES)[number]; selected: boolean; onPress: () => void; count?: number; layoutPreset?: PhotoLayoutPreset }) {
   const Icon = item.icon;
-  const miniCount = Math.min(6, Math.max(1, count));
-  const columns = miniCount <= 3 ? 1 : 2;
+  const miniCount = Math.min(8, Math.max(1, count));
+  const previewPreset = layoutPreset || getDefaultPhotoLayout(miniCount);
   return (
     <Pressable accessibilityRole="button" accessibilityState={{ selected }} onPress={onPress} style={[styles.templateCard, { backgroundColor: item.background, borderColor: selected ? BLUE : item.border }, selected && styles.templateSelected]}>
       <View style={[styles.templateMiniStrip, { backgroundColor: item.paper, borderColor: item.border }]}>
@@ -217,9 +241,7 @@ function TemplateCard({ item, selected, onPress, count = 4 }: { item: (typeof TE
           <Text style={[styles.templateMiniOverline, { color: item.accent }]} numberOfLines={1}>{item.topLabel}</Text>
         </View>
         <Text style={[styles.templateMiniTitle, { color: item.text }]} numberOfLines={1}>{item.header}</Text>
-        <View style={[styles.templateMiniGrid, { flexDirection: columns === 1 ? 'column' : 'row' }]}>
-          {Array.from({ length: miniCount }).map((_, index) => <View key={index} style={[styles.templateMiniPhoto, { height: columns === 1 ? 12 : 23, width: columns === 1 ? '96%' : '47%', backgroundColor: item.accentSoft, borderColor: item.border }, miniCount === 5 && index === 4 && styles.templateMiniFifthCentered]} />)}
-        </View>
+        <View style={styles.templateCardLayoutPreview}><LayoutPreview count={miniCount} preset={previewPreset} compact color={item.accentSoft} borderColor={item.border}/></View>
         <View style={[styles.templateMiniFooter, { backgroundColor: item.accent }]} />
       </View>
       <Text style={[styles.templateName, { color: item.text }]} numberOfLines={1}>{item.name}</Text>
@@ -229,12 +251,30 @@ function TemplateCard({ item, selected, onPress, count = 4 }: { item: (typeof TE
   );
 }
 
+function LayoutPreview({ count, preset, compact = false, color, borderColor }: { count: number; preset: PhotoLayoutPreset; compact?: boolean; color?: string; borderColor?: string }) {
+  const grid = getPhotoGrid(count, getTemplate('pink-gingham').slotLayout, preset);
+  return (
+    <View style={compact ? styles.layoutPreviewCompact : styles.layoutPreview}>
+      {grid.rows.map((row, rowIndex) => (
+        <View key={`preview-row-${rowIndex}`} style={styles.layoutPreviewRow}>
+          {row.slots.map((slot, slotIndex) => (
+            <View key={`preview-slot-${rowIndex}-${slotIndex}`} style={[styles.layoutPreviewSlot, { flex: Math.max(0.2, slot.width), backgroundColor: color || '#A8C7F0', borderColor: borderColor || '#78A8E7' }]} />
+          ))}
+        </View>
+      ))}
+    </View>
+  );
+}
+
 export default function App() {
-  const [screen, setScreen] = useState<Screen>('camera');
+  const [screen, setScreen] = useState<Screen>('home');
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const isTabletLayout = windowWidth >= 700;
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
   const cameraRef = useRef<any>(null);
   const stripRef = useRef<any>(null);
   const [cameraReady, setCameraReady] = useState(false);
+  const setupCameraRef = useRef<any>(null);
   const [pictureSize, setPictureSize] = useState<string | undefined>(undefined);
   const [facing, setFacing] = useState<Facing>('front');
   const [flash, setFlash] = useState(false);
@@ -250,6 +290,9 @@ export default function App() {
   const cancelSequenceRef = useRef(false);
   const [mode, setMode] = useState<CaptureMode>('strip');
   const [photoCount, setPhotoCount] = useState(4);
+  const [layoutPreset, setLayoutPreset] = useState<PhotoLayoutPreset>('four-grid');
+  const [frameCaptureSettings, setFrameCaptureSettings] = useState<FrameCaptureSettings[]>([]);
+  const [activeSetupFrame, setActiveSetupFrame] = useState(0);
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [templateId, setTemplateId] = useState<TemplateId>('boarding-pass');
   const [templateCategory, setTemplateCategory] = useState<TemplateCategory>('all');
@@ -260,7 +303,12 @@ export default function App() {
   const [poseId, setPoseId] = useState('pose-03');
   const [poseEnabled, setPoseEnabled] = useState(true);
   const [poseOpacity, setPoseOpacity] = useState(0.38);
-  const [poseMode, setPoseMode] = useState<'solo' | 'duo'>('solo');
+  const [poseMode, setPoseMode] = useState<PoseMode>('solo');
+  const [framePoseIds, setFramePoseIds] = useState<string[]>([]);
+  const [activePoseFrame, setActivePoseFrame] = useState(0);
+  const [faceFxEnabled, setFaceFxEnabled] = useState(false);
+  const [customFrame, setCustomFrame] = useState<CustomFrame | null>(null);
+  const [faceARReturnScreen, setFaceARReturnScreen] = useState<Screen>('home');
   const [customPose, setCustomPose] = useState<string | null>(null);
   const [customPoseJoints, setCustomPoseJoints] = useState<PoseJoint[] | null>(null);
   const [show3DGuide, setShow3DGuide] = useState(false);
@@ -285,15 +333,47 @@ export default function App() {
   const [musicMix, setMusicMix] = useState<MusicMixConfig | null>(null);
   const [videoPosterUri, setVideoPosterUri] = useState<string | null>(null);
 
-  const selectedPose = useMemo(() => POSES.find((pose) => pose.id === poseId) || POSES[2], [poseId]);
+  const selectedPose = useMemo(() => ALL_POSES.find((pose) => pose.id === poseId) || POSES[2], [poseId]);
+  const targetFrameCount = mode === 'single' ? 1 : Math.min(8, customFrame?.slots.length || photoCount);
+  const activeFrameIndex = retakeIndex !== null ? retakeIndex : Math.min(photos.length, Math.max(0, targetFrameCount - 1));
+  const defaultFrameSettings = (): FrameCaptureSettings => ({ filterId: 'none', filterIntensity: 0.78, faceFxEnabled: false, faceEffect: 'pink-glasses', faceEffectMode: '2d', faceEffectIntensity: 0.85, sticker: '' });
+  const getFrameSettings = (index: number) => frameCaptureSettings[index] || defaultFrameSettings();
+  const captureFrameIndex = retakeIndex !== null ? retakeIndex : sequenceActive ? Math.max(0, sequenceStep - 1) : Math.min(photos.length, targetFrameCount - 1);
+  const cameraFrameSettings = getFrameSettings(captureFrameIndex);
+  const setupFrameSettings = getFrameSettings(activeSetupFrame);
+  const getFrameAspectRatio = (index: number) => customFrame?.slots[index] ? customFrame.slots[index].width / Math.max(0.0001, customFrame.slots[index].height) : getPhotoFrameAspectRatio(targetFrameCount, layoutPreset, index);
+  const updateFrameSettings = (index: number, patch: Partial<FrameCaptureSettings>) => {
+    setFrameCaptureSettings((current) => Array.from({ length: targetFrameCount }, (_, itemIndex) => ({ ...defaultFrameSettings(), ...(current[itemIndex] || {}), ...(itemIndex === index ? patch : {}) })));
+    if (index === activeSetupFrame) {
+      if (patch.filterId !== undefined) setFilterId(patch.filterId);
+      if (patch.filterIntensity !== undefined) setFilterIntensity(patch.filterIntensity);
+      if (patch.faceFxEnabled !== undefined) setFaceFxEnabled(patch.faceFxEnabled);
+      if (patch.faceEffect !== undefined) setFaceEffect(patch.faceEffect);
+      if (patch.faceEffectMode !== undefined) setFaceEffectMode(patch.faceEffectMode);
+      if (patch.faceEffectIntensity !== undefined) setFaceEffectIntensity(patch.faceEffectIntensity);
+      if (patch.sticker !== undefined) setSticker(patch.sticker);
+    }
+  };
+  const activeFramePose = useMemo(() => ALL_POSES.find((pose) => pose.id === (framePoseIds[activeFrameIndex] || poseId)) || selectedPose, [framePoseIds, activeFrameIndex, poseId, selectedPose]);
   const selectedTemplate = useMemo(() => getTemplate(templateId), [templateId]);
   const visibleTemplates = useMemo(() => templateCategory === 'all' ? TEMPLATES : TEMPLATES.filter((template) => template.category === templateCategory), [templateCategory]);
-  const activePoseJSON = useMemo(() => JSON.stringify(customPoseJoints || BUILTIN_POSES[poseId] || BUILTIN_POSES['pose-03']), [customPoseJoints, poseId]);
+  const activePoseJSON = useMemo(() => JSON.stringify(customPoseJoints || BUILTIN_POSES[activeFramePose.id] || BUILTIN_POSES[poseId] || BUILTIN_POSES['pose-03']), [customPoseJoints, activeFramePose.id, poseId]);
   const visibleFaceEffects = useMemo(() => FACE_EFFECTS.filter((effect) =>
     effect.mode === faceEffectMode &&
     (faceEffectCategory === 'all' || effect.category === faceEffectCategory) &&
     (!faceFavoritesOnly || faceFavoriteIds.includes(effect.id)),
   ), [faceEffectMode, faceEffectCategory, faceFavoritesOnly, faceFavoriteIds]);
+
+  useEffect(() => {
+    if (screen !== 'captureSetup') return;
+    setFilterId(setupFrameSettings.filterId);
+    setFilterIntensity(setupFrameSettings.filterIntensity);
+    setFaceFxEnabled(setupFrameSettings.faceFxEnabled);
+    setFaceEffect(setupFrameSettings.faceEffect);
+    setFaceEffectMode(setupFrameSettings.faceEffectMode);
+    setFaceEffectIntensity(setupFrameSettings.faceEffectIntensity);
+    setSticker(setupFrameSettings.sticker);
+  }, [screen, activeSetupFrame, frameCaptureSettings]);
 
   useEffect(() => {
     (async () => {
@@ -326,7 +406,18 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (screen === 'camera') {
+    (async () => {
+      try {
+        const stored = await AsyncStorage.getItem('@posepop/custom-frame-v1');
+        if (stored) setCustomFrame(JSON.parse(stored));
+      } catch (error) {
+        console.warn('Tidak dapat memuat bingkai custom:', error);
+      }
+    })();
+  }, []);
+
+  useEffect(() => {
+    if (screen === 'camera' || screen === 'captureSetup') {
       setCameraReady(false);
       if (!cameraPermission?.granted) requestCameraPermission();
     }
@@ -343,6 +434,50 @@ export default function App() {
     catch (error) { console.warn('Gagal menyimpan riwayat:', error); }
   };
 
+  const openFaceAR = (returnTo: Screen) => {
+    setFaceARReturnScreen(returnTo);
+    setScreen('faceAR');
+  };
+
+  const startPhotoBooth = () => {
+    cancelSequenceRef.current = true;
+    setPhotos([]);
+    setRetakeIndex(null);
+    setReviewIndex(0);
+    setSequenceActive(false);
+    setSequenceStep(0);
+    setCountdown(null);
+    setCaptureHint('');
+    setActivePoseFrame(0);
+    setMode('strip');
+    const initialCount = Math.min(8, customFrame?.slots.length || 4);
+    setPhotoCount(initialCount);
+    setLayoutPreset(customFrame ? getDefaultPhotoLayout(initialCount) : getDefaultPhotoLayout(initialCount));
+    setFrameCaptureSettings(Array.from({ length: initialCount }, () => defaultFrameSettings()));
+    setActiveSetupFrame(0);
+    setFramePoseIds(Array.from({ length: initialCount }, () => '')); 
+    setScreen('setup');
+  };
+
+  const continueToPoseSetup = () => {
+    const targetCount = mode === 'single' ? 1 : photoCount;
+    setFramePoseIds((current) => Array.from({ length: targetCount }, (_, index) => current[index] || ''));
+    setFrameCaptureSettings((current) => Array.from({ length: targetCount }, (_, index) => ({ ...defaultFrameSettings(), ...(current[index] || {}) })));
+    setActivePoseFrame(0);
+    setScreen('poseSetup');
+  };
+
+  const continueToCaptureSetup = () => {
+    const targetCount = mode === 'single' ? 1 : photoCount;
+    const selected = framePoseIds.slice(0, targetCount);
+    if (selected.length < targetCount || selected.some((id) => !id)) {
+      Alert.alert('Pose belum lengkap', 'Pilih panduan pose untuk setiap frame terlebih dahulu.');
+      return;
+    }
+    setActiveSetupFrame(0);
+    setScreen('captureSetup');
+  };
+
   const resetSession = () => {
     cancelSequenceRef.current = true;
     setPhotos([]);
@@ -352,7 +487,7 @@ export default function App() {
     setSequenceStep(0);
     setCountdown(null);
     setCaptureHint('');
-    setScreen('camera');
+    setScreen('home');
   };
 
   const changeCaptureMode = (nextMode: CaptureMode) => {
@@ -436,25 +571,53 @@ export default function App() {
     }
   };
 
-  const captureCameraPhoto = async (): Promise<Photo> => {
-    if (!cameraRef.current || !cameraReady) throw new Error('Kamera belum siap. Tunggu preview kamera selesai dimuat.');
-    // Use the actual still-photo capture pipeline, not a screenshot of the preview.
-    // quality: 1 requests maximum JPEG compression quality; skipProcessing remains false
-    // so Expo can normalize image orientation and does not discard the quality setting.
-    const result = await cameraRef.current.takePictureAsync({
-      quality: 1,
-      skipProcessing: false,
-      exif: true,
-      shutterSound: true,
-    });
+  const captureCameraPhoto = async (frameIndex: number): Promise<Photo> => {
+    const frameSettings = getFrameSettings(frameIndex);
+    const aspectRatio = getFrameAspectRatio(frameIndex);
+    if (!cameraReady) throw new Error('Kamera belum siap. Tunggu preview kamera selesai dimuat.');
+    let result: any;
+    if (frameSettings.faceFxEnabled && isFaceARAvailable) {
+      if (!faceARRef.current?.capture) throw new Error('Face FX sedang menyiapkan kamera. Tunggu wajah terdeteksi.');
+      result = await faceARRef.current.capture();
+    } else {
+      if (!cameraRef.current) throw new Error('Kamera belum siap. Tunggu preview kamera selesai dimuat.');
+      result = await cameraRef.current.takePictureAsync({
+        quality: 1,
+        skipProcessing: false,
+        exif: true,
+        shutterSound: true,
+      });
+    }
     if (!result?.uri) throw new Error('Kamera tidak mengembalikan file foto.');
-    const storedUri = await persistPhoto(result.uri, 'capture');
+
+    const originalUri = await persistPhoto(result.uri, 'capture-original');
+    let processedUri = result.uri;
+    try {
+      const cropped = await autoCropPhoto(processedUri, aspectRatio);
+      if (cropped) processedUri = cropped;
+    } catch (cropError) {
+      console.warn(`Auto crop frame ${frameIndex + 1} gagal; foto asli dipakai:`, cropError);
+    }
+    if (frameSettings.filterId !== 'none') {
+      try {
+        processedUri = (await applyPhotoFilter(processedUri, frameSettings.filterId, frameSettings.filterIntensity)) || processedUri;
+      } catch (filterError) {
+        console.warn(`Filter frame ${frameIndex + 1} gagal; foto tanpa filter dipakai:`, filterError);
+      }
+    }
+    const storedUri = processedUri === result.uri ? originalUri : await persistPhoto(processedUri, 'capture-final');
+
     return {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       uri: storedUri,
+      originalUri,
       width: result.width,
       height: result.height,
       source: 'camera',
+      frameAspectRatio: aspectRatio,
+      sticker: frameSettings.sticker,
+      filterId: frameSettings.filterId,
+      filterIntensity: frameSettings.filterIntensity,
     };
   };
 
@@ -469,8 +632,9 @@ export default function App() {
       const result = await requestCameraPermission();
       if (!result.granted) return Alert.alert('Izin kamera diperlukan', 'Aktifkan akses kamera melalui Settings iPhone.');
     }
-    if (!cameraReady || !cameraRef.current || busy) {
-      if (!cameraReady) Alert.alert('Kamera sedang disiapkan', 'Tunggu preview kamera siap, lalu coba lagi.');
+    const useFaceARCapture = cameraFrameSettings.faceFxEnabled && isFaceARAvailable;
+    if (!cameraReady || (useFaceARCapture ? !faceARRef.current : !cameraRef.current) || busy) {
+      if (!cameraReady) Alert.alert('Kamera sedang disiapkan', cameraFrameSettings.faceFxEnabled ? 'Tunggu Face FX mendeteksi wajah, lalu coba lagi.' : 'Tunggu preview kamera siap, lalu coba lagi.');
       return;
     }
 
@@ -481,27 +645,28 @@ export default function App() {
       // countdown repeated before every frame. This avoids unsupported simultaneous burst calls.
       if (mode === 'strip' && captureFlow === 'automatic' && retakeIndex === null) {
         setSequenceActive(true);
-        let workingPhotos = [...photos].slice(0, photoCount);
+        let workingPhotos = [...photos].slice(0, targetFrameCount);
         const firstFrame = workingPhotos.length;
-        if (firstFrame >= photoCount) {
+        if (firstFrame >= targetFrameCount) {
           setReviewIndex(0);
           setScreen('review');
           return;
         }
-        for (let index = firstFrame; index < photoCount; index += 1) {
+        for (let index = firstFrame; index < targetFrameCount; index += 1) {
           setSequenceStep(index + 1);
-          const keepGoing = await runCountdown(`Bersiap untuk foto ${index + 1} dari ${photoCount}`);
+          const keepGoing = await runCountdown(`Bersiap untuk foto ${index + 1} dari ${targetFrameCount}`);
           if (!keepGoing || cancelSequenceRef.current) break;
-          const photo = await captureCameraPhoto();
+          await waitForCapture(getFrameSettings(index).faceFxEnabled ? 1400 : 400);
+          const photo = await captureCameraPhoto(index);
           workingPhotos = [...workingPhotos, photo];
           setPhotos(workingPhotos);
-          setCaptureHint(`Foto ${index + 1} dari ${photoCount} tersimpan`);
-          if (index < photoCount - 1) {
+          setCaptureHint(`Foto ${index + 1} dari ${targetFrameCount} tersimpan`);
+          if (index < targetFrameCount - 1) {
             const nextReady = await waitForCapture(950);
             if (!nextReady) break;
           }
         }
-        if (workingPhotos.length >= photoCount) {
+        if (workingPhotos.length >= targetFrameCount) {
           setReviewIndex(0);
           setScreen('review');
         } else if (cancelSequenceRef.current) {
@@ -511,9 +676,10 @@ export default function App() {
       }
 
       // Manual strip, single-photo capture, or one-frame retake.
-      const keepGoing = await runCountdown(retakeIndex !== null ? `Ulangi foto ${retakeIndex + 1}` : 'Bersiap mengambil foto');
+      const frameIndex = retakeIndex !== null ? retakeIndex : Math.min(photos.length, targetFrameCount - 1);
+      const keepGoing = await runCountdown(retakeIndex !== null ? `Ulangi foto ${retakeIndex + 1}` : `Bersiap untuk foto ${frameIndex + 1} dari ${targetFrameCount}`);
       if (!keepGoing || cancelSequenceRef.current) return;
-      const photo = await captureCameraPhoto();
+      const photo = await captureCameraPhoto(frameIndex);
 
       if (retakeIndex !== null) {
         const updated = [...photos];
@@ -525,13 +691,13 @@ export default function App() {
         return;
       }
 
-      const updated = mode === 'single' ? [photo] : [...photos, photo].slice(0, photoCount);
+      const updated = mode === 'single' ? [photo] : [...photos, photo].slice(0, targetFrameCount);
       setPhotos(updated);
-      if (mode === 'single' || updated.length >= photoCount) {
+      if (mode === 'single' || updated.length >= targetFrameCount) {
         setReviewIndex(0);
         setScreen('review');
       } else {
-        setCaptureHint(`Foto ${updated.length} dari ${photoCount} selesai. Lanjutkan saat siap.`);
+        setCaptureHint(`Foto ${updated.length} dari ${targetFrameCount} selesai. Lanjutkan saat siap.`);
       }
     } catch (error: any) {
       Alert.alert('Foto gagal diambil', error?.message || 'Coba ambil foto sekali lagi.');
@@ -564,6 +730,36 @@ export default function App() {
 
   const updateSelectedPhoto = (patch: Partial<Photo>) => {
     setPhotos((current) => current.map((photo, index) => index === selectedPhotoIndex ? { ...photo, ...patch } : photo));
+  };
+
+  const changeLayoutPreset = async (nextPreset: PhotoLayoutPreset) => {
+    if (nextPreset === layoutPreset || customFrame || busy) return;
+    setBusy(true);
+    try {
+      const originals = photos;
+      const transformed: Photo[] = [];
+      for (let index = 0; index < originals.length; index += 1) {
+        const photo = originals[index];
+        const sourceUri = photo.originalUri || photo.uri;
+        const aspectRatio = getPhotoFrameAspectRatio(targetFrameCount, nextPreset, index);
+        let nextUri = sourceUri;
+        try { nextUri = (await autoCropPhoto(sourceUri, aspectRatio)) || sourceUri; }
+        catch (error) { console.warn(`Auto crop layout baru untuk frame ${index + 1} gagal:`, error); }
+        const filter = photo.filterId || 'none';
+        if (filter !== 'none') {
+          try { nextUri = (await applyPhotoFilter(nextUri, filter, photo.filterIntensity ?? 0.78)) || nextUri; }
+          catch (error) { console.warn(`Filter ulang frame ${index + 1} gagal:`, error); }
+        }
+        const storedUri = await persistPhoto(nextUri, 'layout-recrop');
+        transformed.push({ ...photo, uri: storedUri, frameAspectRatio: aspectRatio, fitMode: 'cover' });
+      }
+      setPhotos(transformed);
+      setLayoutPreset(nextPreset);
+    } catch (error: any) {
+      Alert.alert('Layout tidak dapat diubah', error?.message || 'Gunakan layout sebelumnya atau coba lagi.');
+    } finally {
+      setBusy(false);
+    }
   };
 
   const replaceSelectedPhoto = async () => {
@@ -608,7 +804,7 @@ export default function App() {
 
   const choosePhotos = async () => {
     try {
-      const required = mode === 'single' ? 1 : photoCount;
+      const required = targetFrameCount;
       const remaining = Math.max(1, required - photos.length);
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
@@ -639,6 +835,41 @@ export default function App() {
       Alert.alert('Galeri tidak bisa dibuka', error?.message || 'Periksa izin Photos pada Settings iPhone.');
     }
   };
+  const importCustomFrame = async () => {
+    try {
+      const picked = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: false,
+        quality: 1,
+      });
+      if (picked.canceled || !picked.assets?.[0]?.uri) return;
+      const asset = picked.assets[0];
+      const scanned = await analyzeTemplate(asset.uri);
+      if (!scanned.slots?.length) throw new Error('Tidak ditemukan area frame. Gunakan file PNG transparan atau JPG dengan area foto putih polos yang tertutup.');
+      const storedUri = await persistPhoto(scanned.frameUri, 'custom-frame');
+      const next: CustomFrame = {
+        uri: storedUri,
+        width: scanned.width,
+        height: scanned.height,
+        slots: scanned.slots.slice(0, 8),
+        name: asset.fileName || 'My custom frame',
+      };
+      setCustomFrame(next);
+      setMode('strip');
+      setPhotoCount(next.slots.length);
+      setLayoutPreset(getDefaultPhotoLayout(next.slots.length));
+      setFrameCaptureSettings(Array.from({ length: next.slots.length }, () => defaultFrameSettings()));
+      setFramePoseIds(Array.from({ length: next.slots.length }, () => ''));
+      setActivePoseFrame(0);
+      setActiveSetupFrame(0);
+      setPhotos((current) => current.slice(0, next.slots.length));
+      await AsyncStorage.setItem('@posepop/custom-frame-v1', JSON.stringify(next));
+      Alert.alert('Bingkai berhasil dianalisis ✨', `Ditemukan ${next.slots.length} frame foto. Foto nanti akan diletakkan di belakang desain bingkai.`);
+    } catch (error: any) {
+      Alert.alert('Tidak dapat mendeteksi frame', error?.message || 'Coba gunakan PNG dengan bagian foto transparan. Deteksi otomatis tersedia pada build native PosePop terbaru.');
+    }
+  };
+
   const chooseCustomPose = async () => {
     try {
       const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: false, quality: 1 });
@@ -665,10 +896,9 @@ export default function App() {
   };
 
   const captureFilteredStrip = async () => {
-    const rawUri = await stripRef.current.capture();
-    if (filterId === 'none') return rawUri;
-    try { return (await applyPhotoFilter(rawUri, filterId, filterIntensity)) || rawUri; }
-    catch (error) { console.warn('Filter Core Image tidak tersedia; menggunakan preview filter:', error); return rawUri; }
+    // Each photo has already received its own filter during capture. Never apply
+    // one session-wide filter to the completed strip a second time.
+    return stripRef.current.capture();
   };
 
   const openVideoStudio = async () => {
@@ -737,142 +967,364 @@ export default function App() {
     if (photos.length > 0) {
       Alert.alert('Mulai sesi baru?', 'Mengubah jumlah foto akan menghapus foto pada sesi yang sedang berlangsung.', [
         { text: 'Batal', style: 'cancel' },
-        { text: 'Mulai baru', onPress: () => { setPhotos([]); setRetakeIndex(null); setReviewIndex(0); setPhotoCount(value); } },
+        { text: 'Mulai baru', onPress: () => { setPhotos([]); setRetakeIndex(null); setReviewIndex(0); setPhotoCount(value); setLayoutPreset(getDefaultPhotoLayout(value)); setFrameCaptureSettings(Array.from({ length: value }, () => defaultFrameSettings())); setFramePoseIds(Array.from({ length: value }, () => '')); } },
       ]);
-    } else setPhotoCount(value);
+    } else { setPhotoCount(value); setLayoutPreset(getDefaultPhotoLayout(value)); setFrameCaptureSettings(Array.from({ length: value }, () => defaultFrameSettings())); setFramePoseIds(Array.from({ length: value }, () => '')); }
   };
 
   const renderPoseOverlay = () => {
     if (!poseEnabled) return null;
-    if (show3DGuide && NativePose3DView && isPosePopNativeAvailable) {
+    if (show3DGuide && NativePose3DView && isPosePopNativeAvailable && activeFramePose.id.startsWith('pose-')) {
       return <View pointerEvents="box-none" style={styles.camera3DGuideWrap}><NativePose3DView style={[styles.camera3DGuide, { opacity: poseOpacity + 0.4 }]} poseJSON={activePoseJSON} /></View>;
     }
     if (customPose) {
       return <Image source={{ uri: customPose }} resizeMode="contain" pointerEvents="none" style={[styles.customGuide, { opacity: poseOpacity }]} />;
     }
-    if (poseMode === 'duo') {
-      return (
-        <View pointerEvents="none" style={styles.duoGuide}>
-          <PoseImage source={selectedPose.source} opacity={poseOpacity} style={styles.duoFigureLeft} />
-          <PoseImage source={selectedPose.source} opacity={poseOpacity} style={[styles.duoFigureRight, { transform: [{ scaleX: -1 }] }]} />
-        </View>
-      );
-    }
-    return <PoseImage source={selectedPose.source} opacity={poseOpacity} style={styles.singleGuide} />;
+    const isGroupPose = activeFramePose.id.startsWith('duo-') || activeFramePose.id.startsWith('trio-');
+    return <PoseImage source={activeFramePose.source} opacity={poseOpacity} style={isGroupPose ? styles.groupGuide : styles.singleGuide} />;
   };
 
-  const renderCamera = () => (
-    <View style={styles.cameraScreen}>
-      <View style={styles.cameraHeader}>
+  const renderHome = () => (
+    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={[styles.pageContent, isTabletLayout && styles.homeTabletContent]}>
+      <View style={styles.homeHeader}>
         <View style={styles.brandBlock}>
-          <View style={styles.brandMark}><Camera size={22} color="#FFFFFF" strokeWidth={2.2}/></View>
-          <View style={styles.brandCopy}>
-            <Text style={styles.brandEyebrow}>CREATIVE CAMERA</Text>
-            <Text style={styles.brandTitle}>PosePop <Text style={styles.brandTitleAccent}>Studio</Text></Text>
-          </View>
+          <View style={styles.brandMark}><Camera size={22} color="#FFFFFF"/></View>
+          <View style={styles.brandCopy}><Text style={styles.brandEyebrow}>YOUR CREATIVE SPACE</Text><Text style={styles.brandTitle}>PosePop <Text style={styles.brandTitleAccent}>Studio</Text></Text></View>
         </View>
-        <View style={styles.headerActions}>
-          <StudioIconButton icon={Zap} label={flash ? 'Matikan flash' : 'Nyalakan flash'} active={flash} disabled={busy || sequenceActive} onPress={() => setFlash(!flash)} />
-          <StudioIconButton icon={RefreshCw} label="Ganti kamera" disabled={busy || sequenceActive} onPress={() => { setCameraReady(false); setPictureSize(undefined); setFacing((old) => old === 'front' ? 'back' : 'front'); }} />
-        </View>
+        <View style={styles.homeHeaderBadge}><Sparkles size={14} color="#E2A5C4"/><Text style={styles.homeHeaderBadgeText}>PHOTO BOOTH</Text></View>
       </View>
 
-      <View style={styles.captureModeBar}>
-        <View style={styles.captureModeSegment}>
-          <Pill label="Foto" icon={<Camera size={15} color={mode === 'single' ? BLUE : MUTED}/>} active={mode === 'single'} disabled={busy} onPress={() => changeCaptureMode('single')} />
-          <Pill label="Photo strip" icon={<Film size={15} color={mode === 'strip' ? BLUE : MUTED}/>} active={mode === 'strip'} disabled={busy} onPress={() => changeCaptureMode('strip')} />
-        </View>
-        <Pressable accessibilityRole="button" disabled={busy} onPress={() => setScreen('templates')} style={[styles.frameCountButton, busy && styles.actionDisabled]}>
-          <LayoutGrid size={15} color={BLUE}/>
-          <Text style={styles.frameCountText}>{photoCount} frame</Text>
-          <ChevronRight size={13} color={MUTED}/>
-        </Pressable>
-      </View>
-
-      {mode === 'strip' ? (
-        <View style={styles.captureFlowRow}>
-          <Text style={styles.captureFlowLabel}>Pemotretan</Text>
-          <View style={styles.captureFlowOptions}>
-            <Pressable disabled={busy} onPress={() => setCaptureFlow('manual')} style={[styles.captureFlowOption, captureFlow === 'manual' && styles.captureFlowOptionActive]}><Camera size={13} color={captureFlow === 'manual' ? BLUE : MUTED}/><Text style={[styles.captureFlowOptionText, captureFlow === 'manual' && styles.captureFlowOptionTextActive]}>Manual</Text></Pressable>
-            <Pressable disabled={busy} onPress={() => setCaptureFlow('automatic')} style={[styles.captureFlowOption, captureFlow === 'automatic' && styles.captureFlowOptionActive]}><Play size={13} color={captureFlow === 'automatic' ? BLUE : MUTED}/><Text style={[styles.captureFlowOptionText, captureFlow === 'automatic' && styles.captureFlowOptionTextActive]}>Auto strip</Text></Pressable>
-          </View>
-          <Text style={styles.captureFlowHint}>{captureFlow === 'automatic' ? 'Foto berurutan otomatis' : 'Tekan shutter setiap frame'}</Text>
-        </View>
-      ) : null}
-
-      <View style={styles.viewfinder}>
-        {cameraPermission?.granted ? (
-          <CameraView
-            ref={cameraRef}
-            style={StyleSheet.absoluteFill}
-            facing={facing}
-            flash={flash ? 'on' : 'off'}
-            zoom={zoom}
-            pictureSize={pictureSize}
-            onCameraReady={() => { setCameraReady(true); void configureMaximumPictureSize(); }}
-            onMountError={(event) => Alert.alert('Kamera tidak tersedia', event.message)}
-          />
-        ) : (
-          <View style={styles.permissionBox}>
-            <View style={styles.permissionIcon}><Camera size={30} color={BLUE}/></View>
-            <Text style={styles.permissionTitle}>Izinkan akses kamera</Text>
-            <Text style={styles.permissionText}>PosePop membutuhkan kamera untuk mengambil foto dan membuat photo strip.</Text>
-            <Pressable style={styles.primaryButton} onPress={requestCameraPermission}><Text style={styles.primaryButtonText}>Aktifkan kamera</Text><ChevronRight size={16} color="#FFFFFF"/></Pressable>
-          </View>
-        )}
-        <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: getFilter(filterId).tint }]} />
-        {renderPoseOverlay()}
-        <View pointerEvents="none" style={styles.viewfinderCorners}>
-          <View style={[styles.corner, styles.cornerTL]} /><View style={[styles.corner, styles.cornerTR]} /><View style={[styles.corner, styles.cornerBL]} /><View style={[styles.corner, styles.cornerBR]} />
-        </View>
-        <View style={styles.viewfinderTopRow}>
-          <View style={styles.viewfinderTopBadge}><View style={styles.liveDotSmall}/><Text style={styles.viewfinderBadgeText}>{mode === 'strip' ? `STRIP  ${photos.length}/${photoCount}` : 'SINGLE PHOTO'}</Text></View>
-          <Pressable accessibilityRole="button" accessibilityLabel="Ubah timer pemotretan" disabled={busy} style={[styles.timerBadge, busy && styles.actionDisabled]} onPress={() => setTimer((old) => old === 0 ? 3 : old === 3 ? 5 : old === 5 ? 10 : 0)}>
-            <Timer size={13} color="#FFFFFF"/><Text style={styles.viewfinderBadgeText}>{timer === 0 ? 'Timer off' : `${timer}s`}</Text>
+      <View style={[styles.homeHero, isTabletLayout && styles.homeHeroTablet]}>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.homeHeroEyebrow}>CREATE YOUR MOMENT</Text>
+          <Text style={styles.homeHeroTitle}>Create Photo Booth & Fun Video ✨</Text>
+          <Text style={styles.homeHeroText}>Atur pose, tambahkan filter lucu, lalu simpan kenangan dalam photo strip dan video.</Text>
+          <Pressable style={styles.homeStartButton} onPress={startPhotoBooth}>
+            <Camera size={17} color="#FFFFFF"/><Text style={styles.homeStartText}>Mulai Foto Booth</Text><ChevronRight size={17} color="#FFFFFF"/>
           </Pressable>
         </View>
-        {countdown !== null ? <View pointerEvents="none" style={styles.countdownOverlay}><Text style={styles.countdownEyebrow}>{sequenceActive ? `FRAME ${sequenceStep} / ${photoCount}` : 'GET READY'}</Text><Text style={styles.countdownText}>{countdown}</Text><Text style={styles.countdownSubtext}>PosePop Studio</Text></View> : null}
-        {sequenceActive ? <View style={styles.sequenceStatus}><View style={styles.sequenceStatusDot}/><Text style={styles.sequenceStatusText}>{captureHint || `Mengambil frame ${sequenceStep} dari ${photoCount}`}</Text><Pressable accessibilityRole="button" accessibilityLabel="Batalkan sesi otomatis" onPress={cancelCaptureSequence} style={styles.sequenceCancel}><X size={14} color="#FFFFFF"/><Text style={styles.sequenceCancelText}>Batal</Text></Pressable></View> : captureHint ? <View pointerEvents="none" style={styles.captureHintBadge}><Text style={styles.captureHintText}>{captureHint}</Text></View> : null}
-        <View style={styles.zoomRow}>
-          {[{ label: '1×', value: 0 }, { label: '1.5×', value: 0.25 }, { label: '2×', value: 0.5 }].map((item) => <Pressable key={item.label} disabled={busy} onPress={() => setZoom(item.value)} style={[styles.zoomButton, zoom === item.value && styles.zoomActive, busy && styles.actionDisabled]}><Text style={[styles.zoomText, zoom === item.value && styles.zoomTextActive]}>{item.label}</Text></Pressable>)}
-        </View>
-        {mode === 'strip' && photos.length > 0 ? <View style={styles.captureProgressRow}>{Array.from({ length: photoCount }).map((_, i) => <View key={i} style={[styles.progressDot, i < photos.length && styles.progressDotDone]} />)}</View> : null}
+        <View style={styles.homeHeroArt}><View style={styles.homePolaroid}><Images size={52} color="#7E9BC7"/><Heart size={19} color="#E88EB3" fill="#F6C5D8"/></View><View style={styles.homeSparkleOne}><Sparkles size={20} color="#E9A7C4"/></View><View style={styles.homeSparkleTwo}><Star size={16} color="#E3B76D"/></View></View>
       </View>
 
-      <View style={styles.cameraControls}>
-        <Pressable accessibilityRole="button" disabled={busy} onPress={choosePhotos} style={[styles.cameraSideAction, busy && styles.actionDisabled]}>
-          <View style={styles.cameraSideIcon}><Images size={21} color={DEEP}/></View>
-          <Text style={styles.cameraSideLabel}>Galeri</Text>
-        </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel="Ambil foto" disabled={busy || (!cameraPermission?.granted)} style={[styles.shutterOuter, busy && styles.shutterBusy]} onPress={takePhoto}>
-          <View style={styles.shutterInner}/>
-        </Pressable>
-        <Pressable accessibilityRole="button" disabled={busy} onPress={() => { if (photos.length > 0) { setReviewIndex(0); setScreen('review'); } else { setScreen('poses'); } }} style={[styles.cameraSideAction, busy && styles.actionDisabled]}>
-          <View style={styles.cameraSideIcon}>{photos.length > 0 ? <Images size={21} color={BLUE}/> : <PersonStanding size={21} color={DEEP}/>}</View>
-          <Text style={styles.cameraSideLabel}>{photos.length > 0 ? 'Review foto' : 'Panduan pose'}</Text>
-        </Pressable>
+      <View style={styles.homeSectionHeader}><Text style={styles.homeSectionTitle}>Studio Tools</Text><Text style={styles.homeSectionHint}>Pilih alat kreatif</Text></View>
+      <View style={styles.homeToolGrid}>
+        {[
+          { title: 'Template Studio', note: 'Bingkai & desain', icon: LayoutGrid, action: () => setScreen('templates') },
+          { title: 'Music Editor', note: 'Soundtrack video', icon: Music2, action: () => setScreen('music') },
+          { title: 'Video Editor', note: 'Slideshow & export', icon: Film, action: () => photos.length ? setScreen('result') : startPhotoBooth() },
+          { title: 'Galeri Proyek', note: 'Foto tersimpan', icon: Images, action: () => setScreen('gallery') },
+          { title: 'Pose Library', note: 'Solo, duo, trio', icon: Users, action: () => setScreen('poses') },
+          { title: 'Face FX', note: 'Kacamata & karakter', icon: ScanFace, action: () => openFaceAR('home') },
+        ].map((item) => {
+          const Icon = item.icon;
+          return <Pressable key={item.title} style={styles.homeToolCard} onPress={item.action}><View style={styles.homeToolIcon}><Icon size={20} color={BLUE}/></View><Text style={styles.homeToolTitle}>{item.title}</Text><Text style={styles.homeToolNote}>{item.note}</Text></Pressable>;
+        })}
       </View>
 
-      <View style={styles.quickPanel}>
-        <View style={styles.quickPanelTop}>
-          <View><Text style={styles.quickPanelTitle}>Studio tools</Text><Text style={styles.quickPanelSubtitle}>Atur hasil sebelum memotret</Text></View>
-          <Pressable accessibilityRole="button" onPress={() => setScreen('templates')} style={styles.quickPanelLink}><Text style={styles.link}>Lihat semua</Text><ChevronRight size={14} color={BLUE}/></Pressable>
-        </View>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.quickToolsRow}>
-          <Pressable disabled={busy} style={styles.miniTool} onPress={() => setScreen('templates')}><View style={styles.miniToolIconWrap}><Ticket size={18} color={BLUE}/></View><Text style={styles.miniToolText}>Template</Text></Pressable>
-          <Pressable disabled={busy} style={styles.miniTool} onPress={() => setScreen('poses')}><View style={styles.miniToolIconWrap}><PersonStanding size={18} color={BLUE}/></View><Text style={styles.miniToolText}>Pose guide</Text></Pressable>
-          <Pressable disabled={busy} style={styles.miniTool} onPress={() => setFilterId((old) => FILTERS[(FILTERS.findIndex((x) => x.id === old) + 1) % FILTERS.length].id)}><View style={styles.miniToolIconWrap}><SlidersHorizontal size={18} color={BLUE}/></View><Text style={styles.miniToolText}>{getFilter(filterId).name}</Text></Pressable>
-          <Pressable disabled={busy} style={styles.miniTool} onPress={() => setSticker(STICKERS[(STICKERS.indexOf(sticker) + 1) % STICKERS.length])}><View style={styles.miniToolIconWrap}><Sparkles size={18} color={BLUE}/></View><Text style={styles.miniToolText}>Stickers</Text></Pressable>
-          <Pressable disabled={busy} style={styles.miniTool} onPress={() => setScreen('faceAR')}><View style={styles.miniToolIconWrap}><ScanFace size={18} color={BLUE}/></View><Text style={styles.miniToolText}>Face FX</Text></Pressable>
-          <Pressable disabled={busy} style={styles.miniTool} onPress={() => setScreen('bodyAR')}><View style={styles.miniToolIconWrap}><Users size={18} color={BLUE}/></View><Text style={styles.miniToolText}>Body AR</Text></Pressable>
-        </ScrollView>
+      <View style={styles.homeSectionHeader}><Text style={styles.homeSectionTitle}>Mulai Cepat</Text><Text style={styles.homeSectionHint}>Proyek kreatifmu</Text></View>
+      <View style={styles.homeQuickCard}>
+        <View style={styles.homeQuickIcon}><ImagePlus size={21} color={BLUE}/></View>
+        <View style={{ flex: 1 }}><Text style={styles.homeQuickTitle}>Bingkai buatan sendiri</Text><Text style={styles.homeQuickNote}>Impor PNG/JPG dan deteksi area foto otomatis.</Text></View>
+        <Pressable onPress={() => setScreen('templates')}><ChevronRight size={20} color={BLUE}/></Pressable>
       </View>
-    </View>
+      <View style={styles.homeQuickCard}>
+        <View style={styles.homeQuickIcon}><Users size={21} color={BLUE}/></View>
+        <View style={{ flex: 1 }}><Text style={styles.homeQuickTitle}>Pose untuk 1–3 orang</Text><Text style={styles.homeQuickNote}>Pilih referensi yang berbeda untuk setiap frame.</Text></View>
+        <Pressable onPress={() => setScreen('poses')}><ChevronRight size={20} color={BLUE}/></Pressable>
+      </View>
+    </ScrollView>
   );
+
+  const renderSetup = () => {
+    const selectedCount = mode === 'single' ? 1 : targetFrameCount;
+    const layoutOptions = getPhotoLayoutOptions(selectedCount);
+    return (
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.pageContent}>
+        <View style={styles.wizardHeader}>
+          <Pressable onPress={() => setScreen('home')} style={styles.backButton}><ChevronLeft size={21} color={DEEP}/></Pressable>
+          <View style={{ flex: 1 }}><Text style={styles.pageTitle}>Mulai Photo Booth</Text><Text style={styles.pageSubtitle}>Langkah 1 · Pilih mode, jumlah foto, dan desain bingkai.</Text></View>
+        </View>
+        <View style={styles.wizardProgress}><View style={styles.wizardProgressActive}/><View style={styles.wizardProgressInactive}/><View style={styles.wizardProgressInactive}/></View>
+
+        <View style={styles.countPanel}>
+          <Text style={styles.panelHeading}>Pilih mode foto</Text>
+          <View style={styles.modeRow}>
+            <Pill label="Single Photo" icon={<Camera size={15} color={mode === 'single' ? BLUE : MUTED}/>} active={mode === 'single'} onPress={() => { setMode('single'); setLayoutPreset('single'); setFrameCaptureSettings([defaultFrameSettings()]); }}/>
+            <Pill label="Photo Strip" icon={<Film size={15} color={mode === 'strip' ? BLUE : MUTED}/>} active={mode === 'strip'} onPress={() => { setMode('strip'); setLayoutPreset(getDefaultPhotoLayout(photoCount)); setFrameCaptureSettings(Array.from({ length: photoCount }, () => defaultFrameSettings())); }}/>
+          </View>
+          {mode === 'strip' ? <>
+            <View style={[styles.rowBetween, { marginTop: 14 }]}><Text style={styles.panelHeading}>Jumlah foto</Text><Text style={styles.countHintBadge}>{customFrame ? customFrame.slots.length : photoCount} FRAME</Text></View>
+            {customFrame ? (
+              <View style={styles.homeQuickCard}>
+                <View style={styles.homeQuickIcon}><Layers size={19} color={BLUE}/></View>
+                <View style={{ flex: 1 }}><Text style={styles.homeQuickTitle}>Bingkai custom terpilih</Text><Text style={styles.homeQuickNote}>{customFrame.slots.length} area foto · {customFrame.name}</Text></View>
+                <Pressable onPress={() => { setCustomFrame(null); AsyncStorage.removeItem('@posepop/custom-frame-v1').catch(() => {}); setPhotoCount(4); setLayoutPreset(getDefaultPhotoLayout(4)); setFrameCaptureSettings(Array.from({ length: 4 }, () => defaultFrameSettings())); }}><Text style={styles.link}>Ganti</Text></Pressable>
+              </View>
+            ) : <View style={styles.countRow}>{COUNTS.map((count) => <Pressable key={count} accessibilityRole="button" accessibilityState={{ selected: photoCount === count }} style={[styles.countButton, photoCount === count && styles.countButtonActive]} onPress={() => updateCount(count)}><Text style={[styles.countNumber, photoCount === count && styles.countNumberActive]}>{count}</Text><Text style={[styles.countCaption, photoCount === count && styles.countNumberActive]}>foto</Text></Pressable>)}</View>}
+          </> : <Text style={styles.helpCaption}>Satu foto dengan satu bingkai dan satu panduan pose.</Text>}
+        </View>
+
+        {mode === 'strip' ? <>
+          <View style={styles.countPanel}>
+            <View style={styles.rowBetween}><Text style={styles.panelHeading}>Pilih desain bingkai</Text><Text style={styles.countHintBadge}>{customFrame ? 'CUSTOM' : `${selectedCount} SLOT`}</Text></View>
+            <Pressable style={styles.customFrameImportButton} onPress={importCustomFrame}>
+              <View style={styles.homeQuickIcon}><ImagePlus size={20} color={BLUE}/></View>
+              <View style={{ flex: 1 }}><Text style={styles.customFrameImportTitle}>{customFrame ? 'Ganti bingkai sendiri' : 'Impor bingkai sendiri'}</Text><Text style={styles.customFrameImportNote}>PNG/JPG · deteksi slot dan rasio frame otomatis</Text></View>
+              <ChevronRight size={18} color={BLUE}/>
+            </Pressable>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 9, paddingBottom: 4 }}>
+              {TEMPLATES.map((template) => <TemplateCard key={template.id} item={template} count={selectedCount} layoutPreset={layoutPreset} selected={!customFrame && templateId === template.id} onPress={() => { setTemplateId(template.id); setCustomFrame(null); AsyncStorage.removeItem('@posepop/custom-frame-v1').catch(() => {}); }}/>) }
+            </ScrollView>
+          </View>
+          <View style={styles.countPanel}>
+            <Text style={styles.panelHeading}>Variasi susunan foto</Text>
+            <Text style={styles.helpCaption}>Pilih bentuk slot yang paling cocok. Slot foto standar memakai rasio 4:3, bukan kotak 1:1; frame lebar memakai rasio landscape.</Text>
+            {customFrame ? <Text style={styles.customFrameImportNote}>Bingkai custom memakai rasio setiap slot yang dideteksi dari file desain.</Text> : <View style={styles.layoutOptionRow}>{layoutOptions.map((option) => <Pressable key={option.id} onPress={() => setLayoutPreset(option.id)} style={[styles.layoutOptionCard, layoutPreset === option.id && styles.layoutOptionCardActive]}><LayoutPreview count={selectedCount} preset={option.id}/><Text style={[styles.layoutOptionText, layoutPreset === option.id && { color: BLUE }]}>{option.label}</Text></Pressable>)}</View>}
+          </View>
+        </> : <View style={styles.countPanel}>
+          <Text style={styles.panelHeading}>Bingkai untuk satu foto</Text>
+          <Pressable style={styles.customFrameImportButton} onPress={importCustomFrame}>
+            <View style={styles.homeQuickIcon}><ImagePlus size={20} color={BLUE}/></View>
+            <View style={{ flex: 1 }}><Text style={styles.customFrameImportTitle}>Impor bingkai sendiri</Text><Text style={styles.customFrameImportNote}>PNG/JPG · satu area foto atau lebih</Text></View>
+            <ChevronRight size={18} color={BLUE}/>
+          </Pressable>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 9 }}>{TEMPLATES.map((template) => <TemplateCard key={template.id} item={template} count={1} layoutPreset="single" selected={!customFrame && templateId === template.id} onPress={() => { setTemplateId(template.id); setCustomFrame(null); }}/>)}</ScrollView>
+        </View>}
+
+        <View style={styles.infoNote}><Layers size={18} color={BLUE}/><Text style={styles.infoNoteText}>Setelah memilih bingkai, kamu memilih pose untuk setiap frame, lalu mengatur preview kamera, filter warna, dan aksesori secara terpisah untuk tiap foto.</Text></View>
+        <Pressable style={styles.primaryButton} onPress={continueToPoseSetup}><Text style={styles.primaryButtonText}>Lanjut pilih pose</Text><ChevronRight size={17} color="#FFFFFF"/></Pressable>
+      </ScrollView>
+    );
+  };
+
+  const renderPoseSetup = () => {
+    const targetCount = mode === 'single' ? 1 : photoCount;
+    const selectedId = framePoseIds[activePoseFrame] || '';
+    const options = poseMode === 'solo' ? POSES : poseMode === 'duo' ? DUO_POSES : TRIO_POSES;
+    const selectedOption = options.find((pose) => pose.id === selectedId);
+    return (
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.pageContent}>
+        <View style={styles.wizardHeader}>
+          <Pressable onPress={() => setScreen('setup')} style={styles.backButton}><ChevronLeft size={21} color={DEEP}/></Pressable>
+          <View style={{ flex: 1 }}><Text style={styles.pageTitle}>Pilih Pose Tiap Frame</Text><Text style={styles.pageSubtitle}>Langkah 2 dari 3 · Referensi setiap foto dapat berbeda.</Text></View>
+          <Text style={styles.countHintBadge}>{activePoseFrame + 1}/{targetCount}</Text>
+        </View>
+        <View style={styles.wizardProgress}><View style={styles.wizardProgressActive}/><View style={styles.wizardProgressActive}/><View style={styles.wizardProgressInactive}/></View>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.poseFrameTabs}>
+          {Array.from({ length: targetCount }).map((_, index) => {
+            const poseIdForFrame = framePoseIds[index];
+            const pose = ALL_POSES.find((item) => item.id === poseIdForFrame);
+            return <Pressable key={index} onPress={() => {
+              setActivePoseFrame(index);
+              if (poseIdForFrame?.startsWith('duo-')) setPoseMode('duo');
+              else if (poseIdForFrame?.startsWith('trio-')) setPoseMode('trio');
+              else setPoseMode('solo');
+            }} style={[styles.poseFrameTab, activePoseFrame === index && styles.poseFrameTabActive]}><Text style={[styles.poseFrameTabTitle, activePoseFrame === index && styles.poseFrameTabTitleActive]}>FRAME {index + 1}</Text><Text style={styles.poseFrameTabSub}>{pose?.name || 'Belum dipilih'}</Text></Pressable>;
+          })}
+        </ScrollView>
+        <View style={styles.modeRow}>
+          <Pill label="Solo · 1 orang" icon={<PersonStanding size={14} color={poseMode === 'solo' ? BLUE : MUTED}/>} active={poseMode === 'solo'} onPress={() => setPoseMode('solo')}/>
+          <Pill label="Duo · 2 orang" icon={<Users size={14} color={poseMode === 'duo' ? BLUE : MUTED}/>} active={poseMode === 'duo'} onPress={() => setPoseMode('duo')}/>
+          <Pill label="Trio · 3 orang" icon={<Users size={14} color={poseMode === 'trio' ? BLUE : MUTED}/>} active={poseMode === 'trio'} onPress={() => setPoseMode('trio')}/>
+        </View>
+        <View style={styles.groupPosePreview}>
+          {selectedOption ? <Image source={selectedOption.source} resizeMode="contain" style={styles.groupPosePreviewImage}/> : null}
+          <View style={{ flex: 1 }}><Text style={styles.groupPosePreviewName}>{selectedOption?.name || 'Pilih pose'}</Text><Text style={styles.groupPosePreviewHint}>{selectedOption?.hint || 'Pilih satu referensi pose.'}</Text></View>
+        </View>
+        <View style={styles.groupPoseGrid}>
+          {options.map((pose) => {
+            const active = selectedId === pose.id;
+            return <Pressable key={pose.id} onPress={() => {
+              setFramePoseIds((current) => { const next = Array.from({ length: targetCount }, (_, index) => current[index] || 'pose-03'); next[activePoseFrame] = pose.id; return next; });
+              setPoseId(pose.id);
+              setCustomPose(null);
+              setCustomPoseJoints(null);
+              setPoseEnabled(true);
+            }} style={[styles.groupPoseCard, active && styles.groupPoseCardActive]}><Image source={pose.source} resizeMode="contain" style={styles.groupPoseThumb}/><Text style={[styles.groupPoseName, active && { color: BLUE }]} numberOfLines={1}>{pose.name}</Text><Text style={styles.groupPoseHint} numberOfLines={2}>{pose.hint}</Text>{active ? <View style={styles.selectedMark}><Check size={11} color="#FFFFFF"/></View> : null}</Pressable>;
+          })}
+        </View>
+        <View style={styles.wizardActionRow}>
+          <Pressable style={styles.secondaryWideButton} onPress={() => { if (activePoseFrame > 0) setActivePoseFrame(activePoseFrame - 1); else setScreen('setup'); }}><Text style={styles.secondaryWideText}>Kembali</Text></Pressable>
+          <Pressable style={[styles.primaryButton, { flex: 1 }]} onPress={() => { if (activePoseFrame < targetCount - 1) setActivePoseFrame(activePoseFrame + 1); else continueToCaptureSetup(); }}><Text style={styles.primaryButtonText}>{activePoseFrame < targetCount - 1 ? 'Pose frame berikutnya' : 'Lanjut pengaturan'}</Text><ChevronRight size={17} color="#FFFFFF"/></Pressable>
+        </View>
+      </ScrollView>
+    );
+  };
+
+  const renderCaptureSetup = () => {
+    const frameCount = targetFrameCount;
+    const currentPose = ALL_POSES.find((pose) => pose.id === framePoseIds[activeSetupFrame]);
+    const aspectRatio = getFrameAspectRatio(activeSetupFrame);
+    const previewUsesFaceAR = setupFrameSettings.faceFxEnabled && NativeFaceARView && isFaceARAvailable;
+    return (
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.pageContent}>
+        <View style={styles.wizardHeader}>
+          <Pressable onPress={() => setScreen('poseSetup')} style={styles.backButton}><ChevronLeft size={21} color={DEEP}/></Pressable>
+          <View style={{ flex: 1 }}><Text style={styles.pageTitle}>Atur Sesi Pemotretan</Text><Text style={styles.pageSubtitle}>Preview kamera, filter, dan aksesori bisa berbeda di setiap frame.</Text></View>
+        </View>
+        <View style={styles.wizardProgress}><View style={styles.wizardProgressActive}/><View style={styles.wizardProgressActive}/><View style={styles.wizardProgressActive}/></View>
+
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.poseFrameTabs}>
+          {Array.from({ length: frameCount }).map((_, index) => {
+            const frameSettings = getFrameSettings(index);
+            const pose = ALL_POSES.find((item) => item.id === framePoseIds[index]);
+            return <Pressable key={index} onPress={() => setActiveSetupFrame(index)} style={[styles.poseFrameTab, activeSetupFrame === index && styles.poseFrameTabActive]}>
+              <Text style={[styles.poseFrameTabTitle, activeSetupFrame === index && styles.poseFrameTabTitleActive]}>FRAME {index + 1}</Text>
+              <Text style={styles.poseFrameTabSub} numberOfLines={1}>{pose?.name || 'Pose belum dipilih'}</Text>
+              <Text style={styles.poseFrameTabSub} numberOfLines={1}>{getFilter(frameSettings.filterId).name} · {frameSettings.faceFxEnabled ? frameSettings.faceEffect : 'No AR'}</Text>
+            </Pressable>;
+          })}
+        </ScrollView>
+
+        <View style={styles.captureSetupPreview}>
+          {previewUsesFaceAR ? (
+            <NativeFaceARView
+              ref={faceARRef}
+              style={StyleSheet.absoluteFill}
+              effect={setupFrameSettings.faceEffect}
+              effectMode={setupFrameSettings.faceEffectMode}
+              intensity={setupFrameSettings.faceEffectIntensity}
+              isActive={screen === 'captureSetup'}
+              onStatusChanged={(event: any) => {
+                const status = event?.nativeEvent?.status || 'starting';
+                setFaceStatus(status);
+                setFaceStatusMessage(event?.nativeEvent?.message || '');
+                setCameraReady(status === 'tracking');
+              }}
+            />
+          ) : cameraPermission?.granted ? (
+            <CameraView ref={setupCameraRef} style={StyleSheet.absoluteFill} facing={facing} flash={flash ? 'on' : 'off'} zoom={zoom} onCameraReady={() => setCameraReady(true)} onMountError={(event) => Alert.alert('Preview kamera tidak tersedia', event.message)}/>
+          ) : (
+            <View style={styles.permissionBox}><Camera size={28} color={BLUE}/><Text style={styles.permissionTitle}>Izin kamera diperlukan</Text><Pressable onPress={requestCameraPermission} style={styles.primaryButton}><Text style={styles.primaryButtonText}>Aktifkan kamera</Text></Pressable></View>
+          )}
+          <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: getFilter(setupFrameSettings.filterId).tint }]}/>
+          <View pointerEvents="none" style={styles.cropGuideOverlay}><View style={[styles.captureSetupCropGuide, { aspectRatio }]}/></View>
+          <View style={styles.captureSetupPreviewTop}><Text style={styles.captureSetupPreviewBadge}>PREVIEW FRAME {activeSetupFrame + 1} / {frameCount}</Text><Text style={styles.captureSetupPreviewBadge}>{aspectRatio.toFixed(2)} : 1</Text></View>
+          {currentPose ? <View pointerEvents="none" style={styles.captureSetupPoseLabel}><Text style={styles.captureSetupPoseText}>{currentPose.name} · {currentPose.hint}</Text></View> : null}
+          {setupFrameSettings.faceFxEnabled && !isFaceARAvailable ? <View style={styles.captureSetupNativeNote}><Text style={styles.captureSetupNativeNoteText}>Aksesori AR live membutuhkan build native iOS PosePop yang memuat Face Tracking.</Text></View> : null}
+        </View>
+
+        <View style={styles.countPanel}>
+          <View style={styles.rowBetween}><Text style={styles.panelHeading}>Mode pemotretan</Text><Text style={styles.countHintBadge}>{captureFlow === 'automatic' ? 'AUTO STRIP' : 'MANUAL'}</Text></View>
+          <View style={styles.modeRow}><Pill label="Auto Strip" icon={<Play size={14} color={captureFlow === 'automatic' ? BLUE : MUTED}/>} active={captureFlow === 'automatic'} onPress={() => setCaptureFlow('automatic')}/><Pill label="Manual" icon={<Camera size={14} color={captureFlow === 'manual' ? BLUE : MUTED}/>} active={captureFlow === 'manual'} onPress={() => setCaptureFlow('manual')}/></View>
+          <Text style={styles.editorFieldLabel}>Timer hitung mundur</Text>
+          <View style={styles.intensityChoices}>{[0, 3, 5, 10].map((value) => <Pressable key={value} onPress={() => setTimer(value)} style={[styles.intensityChoice, timer === value && styles.intensityChoiceActive]}><Text style={[styles.intensityChoiceText, timer === value && { color: BLUE }]}>{value === 0 ? 'OFF' : `${value}s`}</Text></Pressable>)}</View>
+        </View>
+
+        <View style={styles.countPanel}>
+          <View style={styles.rowBetween}><Text style={styles.panelHeading}>Filter warna · Frame {activeSetupFrame + 1}</Text><Text style={styles.countHintBadge}>{getFilter(setupFrameSettings.filterId).name}</Text></View>
+          <View style={styles.filterSetupGrid}>{FILTERS.map((filter) => { const Icon = filter.icon; return <Pressable key={filter.id} onPress={() => updateFrameSettings(activeSetupFrame, { filterId: filter.id })} style={[styles.filterSetupCard, setupFrameSettings.filterId === filter.id && styles.filterSetupCardActive]}><Icon size={18} color={setupFrameSettings.filterId === filter.id ? BLUE : MUTED}/><Text style={[styles.filterSetupText, setupFrameSettings.filterId === filter.id && { color: BLUE }]}>{filter.name}</Text></Pressable>; })}</View>
+        </View>
+
+        <View style={styles.countPanel}>
+          <View style={styles.rowBetween}><Text style={styles.panelHeading}>Aksesori wajah · Frame {activeSetupFrame + 1}</Text><Pill label={setupFrameSettings.faceFxEnabled ? 'AKTIF' : 'NONAKTIF'} active={setupFrameSettings.faceFxEnabled} onPress={() => updateFrameSettings(activeSetupFrame, { faceFxEnabled: !setupFrameSettings.faceFxEnabled })}/></View>
+          <View style={styles.faceQuickGrid}>
+            <Pressable onPress={() => updateFrameSettings(activeSetupFrame, { faceFxEnabled: false })} style={[styles.faceQuickChip, !setupFrameSettings.faceFxEnabled && styles.faceQuickChipActive]}><X size={15} color={!setupFrameSettings.faceFxEnabled ? BLUE : MUTED}/><Text style={[styles.faceQuickChipText, !setupFrameSettings.faceFxEnabled && { color: BLUE }]}>Tanpa aksesori</Text></Pressable>
+            {FACE_EFFECTS.filter((item) => item.mode === '2d').map((effect) => { const Icon = effect.icon; const active = setupFrameSettings.faceFxEnabled && setupFrameSettings.faceEffect === effect.id; return <Pressable key={effect.id} onPress={() => { updateFrameSettings(activeSetupFrame, { faceFxEnabled: true, faceEffect: effect.id, faceEffectMode: '2d' }); setFacing('front'); }} style={[styles.faceQuickChip, active && styles.faceQuickChipActive]}><Icon size={16} color={active ? BLUE : MUTED}/><Text style={[styles.faceQuickChipText, active && { color: BLUE }]}>{effect.name}</Text></Pressable>; })}
+          </View>
+          <Text style={styles.helpCaption}>{isFaceARAvailable ? (faceStatus === 'tracking' ? 'Wajah terdeteksi. Aksesori akan ikut tersimpan pada frame ini.' : 'Aksesori dipilih khusus untuk frame ini; arahkan wajah ke kamera saat preview.') : 'Untuk aksesori yang menempel pada wajah, gunakan IPA native iOS terbaru dan perangkat yang mendukung Face Tracking.'}</Text>
+        </View>
+
+        <View style={styles.infoNote}><Crop size={18} color={BLUE}/><Text style={styles.infoNoteText}>Panduan crop mengikuti rasio slot bingkai ({aspectRatio.toFixed(2)}:1). Auto crop mencoba menjaga area tubuh/wajah tetap masuk sebelum foto ditempatkan ke frame.</Text></View>
+        <View style={styles.wizardActionRow}>
+          <Pressable style={styles.secondaryWideButton} onPress={() => setScreen('poseSetup')}><Text style={styles.secondaryWideText}>Kembali</Text></Pressable>
+          <Pressable style={[styles.primaryButton, { flex: 1 }]} onPress={() => { setCameraReady(false); setRetakeIndex(null); setSequenceStep(0); setScreen('camera'); }}><Camera size={17} color="#FFFFFF"/><Text style={styles.primaryButtonText}>Mulai Sesi Foto</Text><ChevronRight size={17} color="#FFFFFF"/></Pressable>
+        </View>
+      </ScrollView>
+    );
+  };
+
+  const renderCamera = () => {
+    const frameNumber = Math.min(targetFrameCount, captureFrameIndex + 1);
+    const aspectRatio = getFrameAspectRatio(captureFrameIndex);
+    const useNativeFaceAR = cameraFrameSettings.faceFxEnabled && NativeFaceARView && isFaceARAvailable;
+    const exitCapture = () => {
+      if (photos.length > 0) { setReviewIndex(0); setScreen('review'); }
+      else setScreen('captureSetup');
+    };
+
+    return (
+      <View style={styles.cameraScreen}>
+        <View style={styles.cameraHeader}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Kembali" style={styles.cameraExitButton} disabled={busy || sequenceActive} onPress={exitCapture}><X size={20} color="#FFFFFF"/></Pressable>
+          <View style={styles.cameraHeaderCenter}><Text style={styles.cameraHeaderEyebrow}>POSEPOP PHOTO BOOTH</Text><Text style={styles.cameraHeaderTitle}>{`FOTO ${frameNumber} DARI ${targetFrameCount}`}</Text></View>
+          <View style={styles.headerActions}>
+            <StudioIconButton icon={Zap} label={flash ? 'Matikan flash' : 'Nyalakan flash'} active={flash} disabled={busy || sequenceActive || Boolean(cameraFrameSettings.faceFxEnabled)} onPress={() => setFlash(!flash)}/>
+            <StudioIconButton icon={RefreshCw} label="Ganti kamera" disabled={busy || sequenceActive || Boolean(cameraFrameSettings.faceFxEnabled)} onPress={() => { setCameraReady(false); setPictureSize(undefined); setFacing((old) => old === 'front' ? 'back' : 'front'); }}/>
+          </View>
+        </View>
+
+        <View style={styles.cameraPreviewStage}>
+          {useNativeFaceAR ? (
+            <NativeFaceARView
+              ref={faceARRef}
+              style={StyleSheet.absoluteFill}
+              effect={cameraFrameSettings.faceEffect}
+              effectMode={cameraFrameSettings.faceEffectMode}
+              intensity={cameraFrameSettings.faceEffectIntensity}
+              isActive={screen === 'camera' && cameraFrameSettings.faceFxEnabled}
+              onStatusChanged={(event: any) => {
+                const status = event?.nativeEvent?.status || 'starting';
+                setFaceStatus(status);
+                setFaceStatusMessage(event?.nativeEvent?.message || '');
+                setCameraReady(status === 'tracking');
+              }}
+            />
+          ) : cameraPermission?.granted ? (
+            <CameraView
+              ref={cameraRef}
+              style={StyleSheet.absoluteFill}
+              facing={facing}
+              flash={flash ? 'on' : 'off'}
+              zoom={zoom}
+              pictureSize={pictureSize}
+              onCameraReady={() => { setCameraReady(true); void configureMaximumPictureSize(); }}
+              onMountError={(event) => Alert.alert('Kamera tidak tersedia', event.message)}
+            />
+          ) : (
+            <View style={styles.permissionBox}>
+              <View style={styles.permissionIcon}><Camera size={30} color={BLUE}/></View>
+              <Text style={styles.permissionTitle}>Izinkan akses kamera</Text>
+              <Text style={styles.permissionText}>PosePop membutuhkan kamera untuk mengambil foto.</Text>
+              <Pressable style={styles.primaryButton} onPress={requestCameraPermission}><Text style={styles.primaryButtonText}>Aktifkan kamera</Text></Pressable>
+            </View>
+          )}
+          <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: getFilter(cameraFrameSettings.filterId).tint }]}/>
+          {renderPoseOverlay()}
+          <View pointerEvents="none" style={styles.cropGuideOverlay}><View style={[styles.cameraAutoCropGuide, { aspectRatio }]}/></View>
+          <View pointerEvents="none" style={styles.viewfinderCorners}>
+            <View style={[styles.corner, styles.cornerTL]} /><View style={[styles.corner, styles.cornerTR]} /><View style={[styles.corner, styles.cornerBL]} /><View style={[styles.corner, styles.cornerBR]} />
+          </View>
+          <View style={styles.cameraOverlayTop}>
+            <View style={styles.viewfinderTopBadge}><View style={styles.liveDotSmall}/><Text style={styles.viewfinderBadgeText}>{mode === 'strip' ? `STRIP ${photos.length}/${targetFrameCount}` : 'SINGLE PHOTO'}</Text></View>
+            <Pressable accessibilityRole="button" accessibilityLabel="Ubah timer" disabled={busy || sequenceActive} style={styles.timerBadge} onPress={() => setTimer((old) => old === 0 ? 3 : old === 3 ? 5 : old === 5 ? 10 : 0)}><Timer size={13} color="#FFFFFF"/><Text style={styles.viewfinderBadgeText}>{timer === 0 ? 'OFF' : `${timer}s`}</Text></Pressable>
+          </View>
+          {countdown !== null ? <View style={styles.countdownOverlay}><Text style={styles.countdownEyebrow}>{sequenceActive ? `FRAME ${sequenceStep} / ${targetFrameCount}` : 'GET READY'}</Text><Text style={styles.countdownText}>{countdown}</Text><Text style={styles.countdownSubtext}>PosePop Studio</Text></View> : null}
+          {cameraFrameSettings.faceFxEnabled && isFaceARAvailable ? <View style={styles.faceFxStatusBadge}><ScanFace size={13} color="#FFFFFF"/><Text style={styles.faceFxStatusText}>{faceStatus === 'tracking' ? 'FACE FX AKTIF' : faceStatus === 'face-lost' ? 'ARAHKAN WAJAH KE KAMERA' : 'MENCARI WAJAH…'}</Text></View> : null}
+          {cameraFrameSettings.faceFxEnabled && !isFaceARAvailable ? <View style={styles.faceFxStatusBadge}><Text style={styles.faceFxStatusText}>FACE FX BELUM TERSEDIA PADA BUILD INI</Text></View> : null}
+          {captureHint ? <View style={styles.captureHintBadge}><Text style={styles.captureHintText}>{captureHint}</Text></View> : null}
+          <View style={styles.zoomRow}>{[{ label: '1×', value: 0 }, { label: '1.5×', value: 0.25 }, { label: '2×', value: 0.5 }].map((item) => <Pressable key={item.label} disabled={busy || sequenceActive} onPress={() => setZoom(item.value)} style={[styles.zoomButton, zoom === item.value && styles.zoomActive]}><Text style={[styles.zoomText, zoom === item.value && styles.zoomTextActive]}>{item.label}</Text></Pressable>)}</View>
+        </View>
+
+        <View style={styles.cameraCaptureFooter}>
+          <View style={styles.cameraCaptureMeta}>
+            <Text style={styles.cameraCaptureMode}>{captureFlow === 'automatic' ? 'AUTO STRIP' : 'MANUAL CAPTURE'} · {getFilter(cameraFrameSettings.filterId).name}</Text>
+            <Text style={styles.cameraCaptureSub}>{activeFramePose.name}{cameraFrameSettings.faceFxEnabled ? ` · ${cameraFrameSettings.faceEffect}` : ''}</Text>
+          </View>
+          <View style={styles.cameraCaptureProgress}>{Array.from({ length: targetFrameCount }).map((_, index) => <View key={index} style={[styles.cameraCaptureProgressTrack, index < photos.length && styles.cameraCaptureProgressDone, index === captureFrameIndex && styles.cameraCaptureProgressActive]}/>)}</View>
+          <View style={styles.cameraShutterRow}>
+            <View style={styles.cameraShutterSpacer}/>
+            <Pressable accessibilityRole="button" accessibilityLabel="Ambil foto" disabled={busy || !cameraPermission?.granted || !cameraReady} style={[styles.shutterOuter, (busy || !cameraReady) && styles.shutterBusy]} onPress={takePhoto}><View style={styles.shutterInner}/></Pressable>
+            <View style={styles.cameraShutterSide}><Text style={styles.cameraShutterSideText}>{timer === 0 ? 'Tanpa timer' : `Timer ${timer}s`}</Text><Text style={styles.cameraShutterSideText}>{cameraReady ? 'Kamera siap' : 'Menyiapkan…'}</Text></View>
+          </View>
+        </View>
+      </View>
+    );
+  };
 
   const renderReview = () => {
     const selectedPhoto = photos[reviewIndex] || photos[0];
-    const targetCount = mode === 'single' ? 1 : photoCount;
+    const targetCount = targetFrameCount;
     const complete = photos.length >= targetCount;
     return (
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.reviewPage}>
@@ -931,11 +1383,17 @@ export default function App() {
         <View style={styles.templateCountBadge}><Text style={styles.templateCountBadgeText}>{TEMPLATES.length} DESIGNS</Text></View>
       </View>
       <Text style={styles.pageSubtitle}>Pilih desain berlapis, atur susunan foto, lalu sesuaikan crop setiap frame sebelum diekspor.</Text>
+      <Pressable style={styles.customFrameImportButton} onPress={importCustomFrame}>
+        <View style={styles.homeQuickIcon}><ImagePlus size={20} color={BLUE}/></View>
+        <View style={{ flex: 1 }}><Text style={styles.customFrameImportTitle}>{customFrame ? 'Ganti bingkai buatan sendiri' : 'Tambah desain bingkai sendiri'}</Text><Text style={styles.customFrameImportNote}>{customFrame ? `${customFrame.slots.length} area foto terdeteksi · ${customFrame.name}` : 'Impor PNG/JPG · deteksi frame otomatis'}</Text></View>
+        <ChevronRight size={18} color={BLUE}/>
+      </Pressable>
 
       <View style={styles.countPanel}>
         <View style={styles.rowBetween}><Text style={styles.panelHeading}>Jumlah foto</Text><Text style={styles.countHintBadge}>{photoCount} FRAME</Text></View>
-        <View style={styles.countRow}>{COUNTS.map((count) => <Pressable key={count} accessibilityRole="button" accessibilityState={{ selected: photoCount === count }} style={[styles.countButton, photoCount === count && styles.countButtonActive]} onPress={() => updateCount(count)}><Text style={[styles.countNumber, photoCount === count && styles.countNumberActive]}>{count}</Text><Text style={[styles.countCaption, photoCount === count && styles.countNumberActive]}>foto</Text></Pressable>)}</View>
-        <Text style={styles.helpCaption}>{photoCount === 4 ? 'Tata letak 2 kolom × 2 baris.' : photoCount === 6 ? 'Tata letak 2 kolom × 3 baris dalam komposisi vertikal.' : photoCount === 5 ? 'Dua kolom; frame terakhir berada di tengah.' : `Tata letak vertikal ${photoCount} frame.`}</Text>
+        {customFrame ? <Text style={styles.helpCaption}>Jumlah frame dikunci sesuai hasil deteksi bingkai custom: {customFrame.slots.length} area foto.</Text> : <View style={styles.countRow}>{COUNTS.map((count) => <Pressable key={count} accessibilityRole="button" accessibilityState={{ selected: photoCount === count }} style={[styles.countButton, photoCount === count && styles.countButtonActive]} onPress={() => updateCount(count)}><Text style={[styles.countNumber, photoCount === count && styles.countNumberActive]}>{count}</Text><Text style={[styles.countCaption, photoCount === count && styles.countNumberActive]}>foto</Text></Pressable>)}</View>}
+        <Text style={styles.helpCaption}>{photoCount === 4 ? 'Default: dua kolom × dua baris.' : photoCount === 6 ? 'Default: tiga kolom × dua baris.' : photoCount === 5 ? 'Default: dua baris dua foto, satu landscape di bawah.' : photoCount === 7 ? 'Default: tiga + tiga, satu landscape di bawah.' : photoCount === 8 ? 'Default: empat + empat.' : `Atur variasi layout untuk ${photoCount} foto.`}</Text>
+        {!customFrame && mode === 'strip' ? <View style={styles.layoutOptionRow}>{getPhotoLayoutOptions(photoCount).map((option) => <Pressable key={option.id} onPress={() => changeLayoutPreset(option.id)} style={[styles.layoutOptionCard, layoutPreset === option.id && styles.layoutOptionCardActive]}><LayoutPreview count={photoCount} preset={option.id}/><Text style={[styles.layoutOptionText, layoutPreset === option.id && { color: BLUE }]}>{option.label}</Text></Pressable>)}</View> : null}
       </View>
 
       <View style={styles.templateCategoryHeader}><Text style={styles.sectionHeadingText}>Koleksi desain</Text><Text style={styles.templateCountText}>{visibleTemplates.length} TEMPLATE</Text></View>
@@ -947,7 +1405,8 @@ export default function App() {
         })}
       </ScrollView>
 
-      <View style={styles.templateGrid}>{visibleTemplates.map((template) => <TemplateCard key={template.id} item={template} selected={templateId === template.id} count={mode === 'single' ? 1 : photoCount} onPress={() => setTemplateId(template.id)} />)}</View>
+      <View style={styles.templateGrid}>{visibleTemplates.map((template) => <TemplateCard key={template.id} item={template} selected={!customFrame && templateId === template.id} count={mode === 'single' ? 1 : photoCount} layoutPreset={mode === 'single' ? 'single' : layoutPreset} onPress={() => { setTemplateId(template.id); setCustomFrame(null); AsyncStorage.removeItem('@posepop/custom-frame-v1').catch(() => {}); }} />)}</View>
+      {customFrame ? <View style={styles.customFrameActiveNote}><CheckCircle2 size={17} color="#36A77B"/><View style={{ flex: 1 }}><Text style={styles.customFrameActiveTitle}>Bingkai custom aktif</Text><Text style={styles.customFrameActiveText}>{customFrame.slots.length} frame terdeteksi. Foto akan ditempatkan di bawah layer PNG sehingga lubang berbentuk hati, oval, atau bentuk dekoratif tetap mengikuti desain.</Text></View><Pressable onPress={() => { setCustomFrame(null); AsyncStorage.removeItem('@posepop/custom-frame-v1').catch(() => {}); }}><X size={17} color={MUTED}/></Pressable></View> : null}
 
       <View style={styles.templateLayerNote}>
         <View style={styles.templateLayerNoteIcon}><Layers size={17} color={BLUE}/></View>
@@ -957,7 +1416,7 @@ export default function App() {
       {photos.length > 0 ? (
         <View style={styles.templateMiniPreviewPanel}>
           <View style={styles.rowBetween}><Text style={styles.panelHeading}>Preview desain aktif</Text><Text style={styles.previewFrameCount}>{photos.length} FOTO</Text></View>
-          <View style={styles.templateCanvasPreview}><PhotoStripCanvas template={selectedTemplate} photos={photos} photoCount={mode === 'single' ? 1 : photoCount} caption={caption} sticker={sticker} filterTint={getFilter(filterId).tint} headline={templateHeadline} printDate={printDate} showDate={showPrintDate} showFrameNumbers={showFrameNumbers}/></View>
+          <View style={styles.templateCanvasPreview}><PhotoStripCanvas template={selectedTemplate} photos={photos} photoCount={mode === 'single' ? 1 : photoCount} caption={caption} sticker={sticker} filterTint="transparent" layoutPreset={layoutPreset} headline={templateHeadline} printDate={printDate} showDate={showPrintDate} showFrameNumbers={showFrameNumbers} customFrame={customFrame}/></View>
         </View>
       ) : null}
 
@@ -977,14 +1436,19 @@ export default function App() {
       </View>
       <Pressable style={styles.primaryButton} onPress={() => {
         if (photos.length > 0) {
-          const required = mode === 'single' ? 1 : photoCount;
-          setScreen(photos.length >= required ? 'result' : 'camera');
+          const required = targetFrameCount;
+          if (photos.length >= required) setScreen('result');
+          else {
+            setFramePoseIds((current) => Array.from({ length: required }, (_, index) => current[index] || ''));
+            setActivePoseFrame(Math.min(photos.length, required - 1));
+            setScreen('poseSetup');
+          }
         } else {
           setMode('strip');
           setRetakeIndex(null);
-          setScreen('camera');
+          setScreen('setup');
         }
-      }}><Camera size={16} color="#FFFFFF"/><Text style={styles.primaryButtonText}>{photos.length > 0 ? 'Edit hasil dengan template ini' : `Mulai foto · ${photoCount} frame`}</Text></Pressable>
+      }}><Camera size={16} color="#FFFFFF"/><Text style={styles.primaryButtonText}>{photos.length > 0 ? 'Edit hasil dengan template ini' : `Mulai sesi · ${photoCount} frame`}</Text></Pressable>
     </ScrollView>
   );
 
@@ -993,7 +1457,7 @@ export default function App() {
       <Text style={styles.pageTitle}>Pose Lab 3D</Text>
       <Text style={styles.pageSubtitle}>Pilih pose, putar mannequin 3D dengan satu jari, cubit untuk zoom, atau analisis foto full-body menjadi estimasi skeleton 3D.</Text>
       <View style={styles.pose3DCard}>
-        {NativePose3DView && isPosePopNativeAvailable ? (
+        {NativePose3DView && isPosePopNativeAvailable && selectedPose.id.startsWith('pose-') ? (
           <NativePose3DView style={styles.pose3DViewer} poseJSON={activePoseJSON} />
         ) : (
           <View style={styles.pose3DFallback}>
@@ -1013,14 +1477,20 @@ export default function App() {
       <View style={styles.modeRow}>
         <Pill label="Solo" icon={<PersonStanding size={14} color={poseMode === 'solo' ? BLUE : MUTED}/>} active={poseMode === 'solo'} onPress={() => { setPoseMode('solo'); setCustomPose(null); setCustomPoseJoints(null); }} />
         <Pill label="Duo" icon={<Users size={14} color={poseMode === 'duo' ? BLUE : MUTED}/>} active={poseMode === 'duo'} onPress={() => { setPoseMode('duo'); setCustomPose(null); setCustomPoseJoints(null); }} />
+        <Pill label="Trio" icon={<Users size={14} color={poseMode === 'trio' ? BLUE : MUTED}/>} active={poseMode === 'trio'} onPress={() => { setPoseMode('trio'); setCustomPose(null); setCustomPoseJoints(null); }} />
       </View>
       <SectionHeading title="Pose favorit" action="Upload foto pose + 3D" onAction={chooseCustomPose} />
-      <View style={styles.poseGrid}>{POSES.map((pose) => <Pressable key={pose.id} onPress={() => { setPoseId(pose.id); setCustomPose(null); setCustomPoseJoints(null); setPoseEnabled(true); }} style={[styles.poseCard, poseId === pose.id && !customPose && styles.poseCardActive]}><View style={styles.poseThumb}><PoseImage source={pose.source} style={styles.poseThumbImage} opacity={0.9} /></View><Text style={styles.poseName} numberOfLines={1}>{pose.name}</Text></Pressable>)}</View>
+      <View style={styles.poseGrid}>{(poseMode === 'solo' ? POSES : poseMode === 'duo' ? DUO_POSES : TRIO_POSES).map((pose) => <Pressable key={pose.id} onPress={() => { setPoseId(pose.id); setCustomPose(null); setCustomPoseJoints(null); setPoseEnabled(true); }} style={[styles.poseCard, poseId === pose.id && !customPose && styles.poseCardActive]}><View style={styles.poseThumb}><PoseImage source={pose.source} style={styles.poseThumbImage} opacity={0.9} /></View><Text style={styles.poseName} numberOfLines={1}>{pose.name}</Text></Pressable>)}</View>
       <SectionHeading title="Transparansi panduan" />
       <View style={styles.countRow}>{[{ value: 0.25, label: 'Tipis' }, { value: 0.4, label: 'Normal' }, { value: 0.58, label: 'Jelas' }].map((item) => <Pressable key={item.value} onPress={() => setPoseOpacity(item.value)} style={[styles.opacityButton, poseOpacity === item.value && styles.countButtonActive]}><Text style={[styles.opacityLabel, poseOpacity === item.value && styles.countNumberActive]}>{item.label}</Text></Pressable>)}</View>
       <SectionHeading title="Pelacakan tubuh langsung" action="Buka Body AR" onAction={() => setScreen('bodyAR')} />
       <View style={styles.infoNote}><Camera size={18} color={BLUE}/><Text style={styles.infoNoteText}>Body AR memakai kamera belakang dan menampilkan skeleton 3D yang mengikuti gerakan tubuh secara langsung. Posisikan seluruh badan terlihat oleh kamera.</Text></View>
-      <Pressable style={styles.primaryButton} onPress={() => setScreen('camera')}><Camera size={16} color="#FFFFFF"/><Text style={styles.primaryButtonText}>Gunakan pose ini di kamera</Text></Pressable>
+      <Pressable style={styles.primaryButton} onPress={() => {
+        const targetCount = mode === 'single' ? 1 : photoCount;
+        setFramePoseIds(Array.from({ length: targetCount }, (_, index) => index === 0 ? poseId : ''));
+        setActivePoseFrame(0);
+        setScreen('poseSetup');
+      }}><Camera size={16} color="#FFFFFF"/><Text style={styles.primaryButtonText}>Gunakan pose ini dan atur frame lain</Text></Pressable>
     </ScrollView>
   );
 
@@ -1065,7 +1535,7 @@ export default function App() {
   const renderFaceAR = () => (
     <ScrollView contentContainerStyle={styles.arPage} showsVerticalScrollIndicator={false}>
       <View style={styles.arHeader}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Kembali" onPress={() => setScreen('camera')} style={styles.backButton}><ChevronLeft size={21} color={DEEP}/></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="Kembali" onPress={() => setScreen(faceARReturnScreen)} style={styles.backButton}><ChevronLeft size={21} color={DEEP}/></Pressable>
         <View style={{ flex: 1 }}>
           <Text style={styles.pageTitle}>Face FX Studio</Text>
           <Text style={styles.pageSubtitle}>Pilih efek wajah 2D atau aksesori 3D yang mengikuti gerakan kepala.</Text>
@@ -1087,14 +1557,14 @@ export default function App() {
             <ScanFace size={42} color={BLUE}/>
             <Text style={styles.arUnavailableTitle}>Face FX Camera</Text>
             <Text style={styles.arUnavailableText}>Live face tracking dan filter landmark membutuhkan custom iOS build yang memuat ARKit. Expo Go hanya menampilkan katalog dan kontrol efek.</Text>
-            <Text style={styles.arStatusPill}>Status: {isFaceARAvailable ? faceStatus : 'Perlu custom native build'}</Text>
+            <Text style={styles.arStatusPill}>Status: {isFaceARAvailable ? faceStatus : posePopNativeDiagnostics}</Text>
           </View>
         )}
         <View pointerEvents="none" style={styles.arLiveBadge}><View style={[styles.liveDot, faceStatus === 'tracking' && styles.liveDotTracking]}/><Text style={styles.arLiveText}>{faceStatus === 'tracking' ? 'FACE TRACKING' : faceStatus === 'face-lost' ? 'WAJAH TIDAK TERDETEKSI' : 'FACE FX CAMERA'}</Text></View>
         {faceEffectMode === '2d' ? <View pointerEvents="none" style={styles.faceModeBadge}><Text style={styles.faceModeBadgeText}>2D LANDMARK FILTER</Text></View> : <View pointerEvents="none" style={styles.faceModeBadge}><Text style={styles.faceModeBadgeText}>3D AR ACCESSORY</Text></View>}
       </View>
       <View style={styles.arInfoRow}>
-        <View style={styles.statusInline}><View style={[styles.liveDotBlue, faceStatus === 'tracking' && styles.liveDotTracking]}/><Text style={styles.arStatusText}>{faceStatus === 'tracking' ? 'Wajah terdeteksi' : faceStatus === 'unsupported' ? 'Perangkat tidak mendukung' : faceStatus === 'face-lost' ? 'Arahkan wajah ke kamera' : faceStatus === 'error' ? 'AR mengalami error' : faceStatus === 'interrupted' ? 'Kamera dijeda' : isFaceARAvailable ? 'Menyiapkan tracking…' : 'Native build diperlukan'}</Text></View>
+        <View style={styles.statusInline}><View style={[styles.liveDotBlue, faceStatus === 'tracking' && styles.liveDotTracking]}/><Text style={styles.arStatusText}>{faceStatus === 'tracking' ? 'Wajah terdeteksi' : faceStatus === 'unsupported' ? 'Perangkat tidak mendukung' : faceStatus === 'face-lost' ? 'Arahkan wajah ke kamera' : faceStatus === 'error' ? 'AR mengalami error' : faceStatus === 'interrupted' ? 'Kamera dijeda' : isFaceARAvailable ? 'Menyiapkan tracking…' : (posePopNativeDiagnostics || 'Native build diperlukan')}</Text></View>
         <Text style={styles.arPrivacyText}>On-device · tanpa upload</Text>
       </View>
       {faceStatusMessage ? <Text style={styles.faceStatusMessage}>{faceStatusMessage}</Text> : null}
@@ -1136,7 +1606,8 @@ export default function App() {
         <View style={styles.intensityChoices}>{[0.45, 0.65, 0.85, 1].map((value) => <Pressable key={value} onPress={() => setFaceEffectIntensity(value)} style={[styles.intensityChoice, faceEffectIntensity === value && styles.intensityChoiceActive]}><Text style={[styles.intensityChoiceText, faceEffectIntensity === value && { color: BLUE }]}>{Math.round(value * 100)}%</Text></Pressable>)}</View>
       </View>
       <View style={styles.infoNote}><Sparkles size={18} color={BLUE}/><Text style={styles.infoNoteText}>{faceEffectMode === '2d' ? 'Filter 2D memakai posisi mata dari ARFaceAnchor untuk menempatkan overlay relatif terhadap wajah. Efek tetap mengikuti rotasi dan posisi kepala; bentuk stiker berupa tekstur 2D.' : 'Aksesori 3D menggunakan geometri SceneKit yang menempel pada face anchor ARKit. Ukuran disesuaikan dari jarak antar mata agar lebih proporsional.'} Kamera dan landmark diproses lokal pada iPhone.</Text></View>
-      <Pressable style={styles.primaryButton} onPress={() => saveARCapture(faceARRef, 'Foto Face FX')}><Camera size={16} color="#FFFFFF"/><Text style={styles.primaryButtonText}>Ambil foto efek AR</Text></Pressable>
+      {isFaceARAvailable && ['tracking', 'face-lost'].includes(faceStatus) ? <Pressable style={styles.primaryButton} onPress={() => { setFacing('front'); setCameraReady(false); setFaceFxEnabled(true); setScreen(faceARReturnScreen === 'camera' ? 'camera' : faceARReturnScreen === 'captureSetup' ? 'captureSetup' : 'setup'); }}><Camera size={16} color="#FFFFFF"/><Text style={styles.primaryButtonText}>Gunakan efek ini di kamera</Text></Pressable> : null}
+      {isFaceARAvailable && faceStatus === 'tracking' ? <Pressable style={styles.secondaryWideButton} onPress={() => saveARCapture(faceARRef, 'Foto Face FX')}><Camera size={15} color={BLUE}/><Text style={styles.secondaryWideText}>Simpan foto Face FX</Text></Pressable> : null}
     </ScrollView>
   );
 
@@ -1182,12 +1653,12 @@ export default function App() {
       </View>
       <View style={styles.stripStage}>
         <ViewShot ref={stripRef} options={{ format: 'jpg', quality: 1, result: 'tmpfile', pixelRatio: 3 }}>
-          <PhotoStripCanvas template={selectedTemplate} photos={photos} photoCount={mode === 'single' ? 1 : photoCount} caption={caption} sticker={sticker} filterTint={getFilter(filterId).tint} headline={templateHeadline} printDate={printDate} showDate={showPrintDate} showFrameNumbers={showFrameNumbers}/>
+          <PhotoStripCanvas template={selectedTemplate} photos={photos} photoCount={mode === 'single' ? 1 : photoCount} caption={caption} sticker={sticker} filterTint="transparent" layoutPreset={layoutPreset} headline={templateHeadline} printDate={printDate} showDate={showPrintDate} showFrameNumbers={showFrameNumbers} customFrame={customFrame}/>
         </ViewShot>
         <View style={styles.previewCanvasMeta}><CheckCircle2 size={13} color="#4AAE87"/><Text style={styles.previewCanvasMetaText}>Preview komposisi · output dirender 3×</Text></View>
       </View>
 
-      {photos.length < (mode === 'single' ? 1 : photoCount) ? <View style={styles.incompleteNote}><Text style={styles.infoNoteText}>Baru {photos.length} dari {mode === 'single' ? 1 : photoCount} foto. Kembali ke kamera untuk melengkapi strip.</Text><Pressable onPress={() => setScreen('camera')}><Text style={styles.link}>Lanjut foto ›</Text></Pressable></View> : null}
+      {photos.length < targetFrameCount ? <View style={styles.incompleteNote}><Text style={styles.infoNoteText}>Baru {photos.length} dari {targetFrameCount} foto. Kembali ke kamera untuk melengkapi strip.</Text><Pressable onPress={() => setScreen('camera')}><Text style={styles.link}>Lanjut foto ›</Text></Pressable></View> : null}
 
       <SectionHeading title="Edit foto per frame" />
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.editorFrameRow}>
@@ -1221,15 +1692,13 @@ export default function App() {
       ) : null}
 
       <SectionHeading title="Ubah desain" action="Semua template" onAction={() => setScreen('templates')}/>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 9 }}>{TEMPLATES.map((template) => <TemplateCard key={template.id} item={template} selected={templateId === template.id} count={mode === 'single' ? 1 : photoCount} onPress={() => setTemplateId(template.id)}/>)}</ScrollView>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 9 }}>{TEMPLATES.map((template) => <TemplateCard key={template.id} item={template} selected={templateId === template.id} count={mode === 'single' ? 1 : photoCount} layoutPreset={mode === 'single' ? 'single' : layoutPreset} onPress={() => { setTemplateId(template.id); setCustomFrame(null); AsyncStorage.removeItem('@posepop/custom-frame-v1').catch(() => {}); }}/>)}</ScrollView>
 
-      <SectionHeading title="Filter foto"/>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>{FILTERS.map((filter) => { const FilterIcon = filter.icon; return <Pressable key={filter.id} onPress={() => setFilterId(filter.id)} style={[styles.filterChip, filterId === filter.id && styles.filterChipActive]}><FilterIcon size={17} color={filterId === filter.id ? BLUE : '#7186A3'} strokeWidth={1.9}/><Text style={[styles.filterChipLabel, filterId === filter.id && { color: BLUE }]}>{filter.name}</Text></Pressable>; })}</ScrollView>
-      <View style={styles.intensityPanel}>
-        <View style={styles.rowBetween}><Text style={styles.intensityTitle}>Kekuatan efek</Text><Text style={styles.intensityValue}>{Math.round(filterIntensity * 100)}%</Text></View>
-        <View style={styles.intensityChoices}>{[0.35, 0.55, 0.78, 1].map((value) => <Pressable key={value} onPress={() => setFilterIntensity(value)} style={[styles.intensityChoice, filterIntensity === value && styles.intensityChoiceActive]}><Text style={[styles.intensityChoiceText, filterIntensity === value && { color: BLUE }]}>{Math.round(value * 100)}%</Text></Pressable>)}</View>
-        <Text style={styles.helpCaption}>Filter Core Image tetap diterapkan ketika hasil diekspor. Preview menampilkan tint pendamping.</Text>
-      </View>
+      {!customFrame && mode === 'strip' ? <>
+        <SectionHeading title="Variasi tata letak"/>
+        <View style={styles.layoutOptionRow}>{getPhotoLayoutOptions(photoCount).map((option) => <Pressable key={option.id} disabled={busy} onPress={() => changeLayoutPreset(option.id)} style={[styles.layoutOptionCard, layoutPreset === option.id && styles.layoutOptionCardActive]}><LayoutPreview count={photoCount} preset={option.id}/><Text style={[styles.layoutOptionText, layoutPreset === option.id && { color: BLUE }]}>{option.label}</Text></Pressable>)}</View>
+      </> : null}
+
       <SectionHeading title="Stiker dekoratif"/>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>{STICKERS.map((item) => <Pressable key={item} onPress={() => setSticker(item)} style={[styles.stickerChoice, sticker === item && styles.stickerChoiceActive]}><Text style={{ fontSize: 23 }}>{item}</Text></Pressable>)}</ScrollView>
       <TextInput value={caption} onChangeText={setCaption} maxLength={42} placeholder="Caption photostrip..." placeholderTextColor="#9AACC2" style={styles.captionInput}/>
@@ -1251,12 +1720,12 @@ export default function App() {
         <ChevronRight size={17} color={BLUE}/>
       </Pressable>
       <View style={styles.resultActions}><Pressable disabled={busy || photos.length === 0} onPress={saveToPhotos} style={[styles.primaryButton, { flex: 1 }, (busy || photos.length === 0) && { opacity: 0.5 }]}><Download size={16} color="#FFFFFF"/><Text style={styles.primaryButtonText}>{busy ? 'Memproses...' : 'Simpan HD ke Photos'}</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel="Bagikan hasil" disabled={busy || photos.length === 0} onPress={shareResult} style={styles.shareButton}><Share2 size={20} color={BLUE}/></Pressable></View>
-      <Pressable onPress={resetSession} style={styles.secondaryWideButton}><Text style={styles.secondaryWideText}>Ambil foto baru</Text></Pressable>
+      <Pressable onPress={resetSession} style={styles.secondaryWideButton}><Text style={styles.secondaryWideText}>Selesai</Text></Pressable>
     </ScrollView>
   );
 
   const navItems = [
-    { key: 'camera' as Screen, icon: Camera, label: 'Kamera' },
+    { key: 'home' as Screen, icon: Camera, label: 'Home' },
     { key: 'gallery' as Screen, icon: Images, label: 'Album' },
     { key: 'templates' as Screen, icon: LayoutGrid, label: 'Template' },
     { key: 'poses' as Screen, icon: PersonStanding, label: 'Pose' },
@@ -1267,6 +1736,10 @@ export default function App() {
     <SafeAreaView style={styles.safeArea}>
       <StatusBar barStyle="dark-content" backgroundColor="#F4F7FC" />
       <View style={styles.app}>
+        {screen === 'home' ? renderHome() : null}
+        {screen === 'setup' ? renderSetup() : null}
+        {screen === 'poseSetup' ? renderPoseSetup() : null}
+        {screen === 'captureSetup' ? renderCaptureSetup() : null}
         {screen === 'camera' ? renderCamera() : null}
         {screen === 'templates' ? renderTemplates() : null}
         {screen === 'poses' ? renderPoses() : null}
@@ -1275,9 +1748,9 @@ export default function App() {
         {screen === 'result' ? renderResult() : null}
         {screen === 'faceAR' ? renderFaceAR() : null}
         {screen === 'bodyAR' ? renderBodyAR() : null}
-        {screen === 'music' ? <MusicStudio initialConfig={musicMix} onApply={(config) => setMusicMix(config)} onBack={() => setScreen(photos.length > 0 ? 'result' : 'camera')}/> : null}
-        {screen === 'video' ? <VideoStudio photos={photos.map((photo) => ({ id: photo.id, uri: photo.uri }))} endCardUri={videoPosterUri} musicMix={musicMix} filterId={filterId} filterIntensity={filterIntensity} onBack={() => setScreen('result')}/> : null}
-        {screen !== 'result' && screen !== 'review' && screen !== 'faceAR' && screen !== 'bodyAR' && screen !== 'music' && screen !== 'video' ? <View pointerEvents={busy ? 'none' : 'auto'} style={[styles.bottomNav, busy && styles.actionDisabled]}>{navItems.map((item) => { const NavIcon = item.icon; const active = screen === item.key; return <Pressable key={item.key} accessibilityRole="button" accessibilityState={{ selected: active }} onPress={() => setScreen(item.key)} style={styles.navItem}><View style={[styles.navIconWrap, active && styles.navIconActive]}><NavIcon size={20} color={active ? BLUE : '#94A5BA'} strokeWidth={active ? 2.35 : 1.8}/></View><Text style={[styles.navLabel, active && styles.navLabelActive]}>{item.label}</Text></Pressable>; })}</View> : null}
+        {screen === 'music' ? <MusicStudio initialConfig={musicMix} onApply={(config) => setMusicMix(config)} onBack={() => setScreen(photos.length > 0 ? 'result' : 'home')}/> : null}
+        {screen === 'video' ? <VideoStudio photos={photos.map((photo) => ({ id: photo.id, uri: photo.uri }))} endCardUri={videoPosterUri} musicMix={musicMix} filterId="none" filterIntensity={0} onBack={() => setScreen('result')}/> : null}
+        {screen !== 'result' && screen !== 'review' && screen !== 'faceAR' && screen !== 'bodyAR' && screen !== 'music' && screen !== 'video' && screen !== 'camera' && screen !== 'setup' && screen !== 'poseSetup' && screen !== 'captureSetup' ? <View pointerEvents={busy ? 'none' : 'auto'} style={[styles.bottomNav, busy && styles.actionDisabled]}>{navItems.map((item) => { const NavIcon = item.icon; const active = screen === item.key; return <Pressable key={item.key} accessibilityRole="button" accessibilityState={{ selected: active }} onPress={() => setScreen(item.key)} style={styles.navItem}><View style={[styles.navIconWrap, active && styles.navIconActive]}><NavIcon size={20} color={active ? BLUE : '#94A5BA'} strokeWidth={active ? 2.35 : 1.8}/></View><Text style={[styles.navLabel, active && styles.navLabelActive]}>{item.label}</Text></Pressable>; })}</View> : null}
       </View>
     </SafeAreaView>
   );
@@ -1286,7 +1759,70 @@ export default function App() {
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: '#F4F7FC' },
   app: { flex: 1, backgroundColor: '#F4F7FC' },
-  cameraScreen: { flex: 1, paddingHorizontal: 16, paddingTop: 7 },
+  cameraScroll: { flex: 1 },
+  cameraScrollContent: { flexGrow: 1 },
+  homeTabletContent: { paddingHorizontal: 30, paddingTop: 20, maxWidth: 1100, alignSelf: 'center', width: '100%' },
+  homeHeader: { minHeight: 62, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 },
+  homeHeaderBadge: { flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 18, backgroundColor: '#FFF5FA', borderWidth: 1, borderColor: '#F4D8E5', paddingHorizontal: 10, paddingVertical: 7 },
+  homeHeaderBadgeText: { color: '#A45F7F', fontSize: 8, fontWeight: '900', letterSpacing: 0.8 },
+  homeHero: { minHeight: 196, borderRadius: 25, backgroundColor: '#E6F0FF', borderWidth: 1, borderColor: '#D3E3F8', padding: 18, flexDirection: 'row', alignItems: 'center', overflow: 'hidden', marginBottom: 20 },
+  homeHeroTablet: { minHeight: 230, padding: 26 },
+  homeHeroEyebrow: { color: '#6F91BC', fontSize: 8, fontWeight: '900', letterSpacing: 1.4 },
+  homeHeroTitle: { color: '#243D63', fontSize: 23, lineHeight: 28, fontWeight: '900', maxWidth: 300, marginTop: 8 },
+  homeHeroText: { color: '#6D829E', fontSize: 10, lineHeight: 16, maxWidth: 330, marginTop: 7, marginBottom: 14 },
+  homeStartButton: { minHeight: 43, alignSelf: 'flex-start', borderRadius: 15, backgroundColor: BLUE, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  homeStartText: { color: '#FFFFFF', fontSize: 11, fontWeight: '900' },
+  homeHeroArt: { width: 118, height: 135, alignItems: 'center', justifyContent: 'center' },
+  homePolaroid: { width: 92, height: 112, borderRadius: 13, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#D4DDF0', alignItems: 'center', justifyContent: 'center', transform: [{ rotate: '9deg' }], gap: 6 },
+  homeSparkleOne: { position: 'absolute', top: 4, right: 3 },
+  homeSparkleTwo: { position: 'absolute', bottom: 7, left: 3 },
+  homeSectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 5, marginBottom: 10 },
+  homeSectionTitle: { color: DEEP, fontSize: 14, fontWeight: '900' },
+  homeSectionHint: { color: MUTED, fontSize: 8, fontWeight: '700' },
+  homeToolGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 9, marginBottom: 16 },
+  homeToolCard: { width: '31.5%', minHeight: 105, borderRadius: 17, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E3EBF5', padding: 9, alignItems: 'flex-start', justifyContent: 'center', gap: 5 },
+  homeToolIcon: { width: 36, height: 36, borderRadius: 12, backgroundColor: '#EEF5FF', alignItems: 'center', justifyContent: 'center' },
+  homeToolTitle: { color: DEEP, fontSize: 9, fontWeight: '900' },
+  homeToolNote: { color: MUTED, fontSize: 7, fontWeight: '600' },
+  homeQuickCard: { minHeight: 66, borderRadius: 16, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E5ECF5', padding: 10, flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 9 },
+  homeQuickIcon: { width: 38, height: 38, borderRadius: 12, backgroundColor: '#EEF5FF', alignItems: 'center', justifyContent: 'center' },
+  homeQuickTitle: { color: DEEP, fontSize: 10, fontWeight: '900' },
+  homeQuickNote: { color: MUTED, fontSize: 8, lineHeight: 12, marginTop: 3 },
+  wizardHeader: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 12 },
+  wizardProgress: { height: 5, flexDirection: 'row', gap: 5, marginBottom: 17 },
+  wizardProgressActive: { flex: 1, backgroundColor: BLUE, borderRadius: 5 },
+  wizardProgressInactive: { flex: 1, backgroundColor: '#DFE7F2', borderRadius: 5 },
+  poseFrameTabs: { gap: 8, paddingVertical: 10, paddingBottom: 14 },
+  poseFrameTab: { width: 125, minHeight: 54, borderRadius: 13, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E3EBF5', padding: 9 },
+  poseFrameTabActive: { borderColor: BLUE, backgroundColor: '#EEF5FF' },
+  poseFrameTabTitle: { color: MUTED, fontSize: 8, fontWeight: '900' },
+  poseFrameTabTitleActive: { color: BLUE },
+  poseFrameTabSub: { color: DEEP, fontSize: 8, fontWeight: '700', marginTop: 4 },
+  groupPosePreview: { minHeight: 110, borderRadius: 17, backgroundColor: '#F4F7FC', padding: 10, flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 12 },
+  groupPosePreviewImage: { width: 105, height: 98 },
+  groupPosePreviewName: { color: DEEP, fontSize: 11, fontWeight: '900' },
+  groupPosePreviewHint: { color: MUTED, fontSize: 9, lineHeight: 14, marginTop: 4 },
+  groupPoseGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 9, marginBottom: 14 },
+  groupPoseCard: { width: '31.5%', minHeight: 168, borderRadius: 15, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E3EBF5', padding: 7, alignItems: 'center', position: 'relative' },
+  groupPoseCardActive: { borderColor: BLUE, backgroundColor: '#F3F8FF' },
+  groupPoseThumb: { width: '100%', height: 112 },
+  groupPoseName: { color: DEEP, fontSize: 8, fontWeight: '900', marginTop: 2 },
+  groupPoseHint: { color: MUTED, fontSize: 7, lineHeight: 10, textAlign: 'center', marginTop: 3 },
+  wizardActionRow: { flexDirection: 'row', alignItems: 'center', gap: 9, marginTop: 8 },
+  filterSetupGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 7, marginTop: 10 },
+  filterSetupCard: { width: '23.5%', minHeight: 58, borderRadius: 12, borderWidth: 1, borderColor: '#E5ECF5', backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center', gap: 4 },
+  filterSetupCardActive: { borderColor: BLUE, backgroundColor: '#EFF6FF' },
+  filterSetupText: { color: MUTED, fontSize: 8, fontWeight: '800' },
+  faceQuickGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 7, marginTop: 10 },
+  faceQuickChip: { minHeight: 34, width: '31.5%', borderRadius: 12, borderWidth: 1, borderColor: '#E4EBF4', backgroundColor: '#FFFFFF', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, paddingHorizontal: 5 },
+  faceQuickChipActive: { borderColor: BLUE, backgroundColor: '#EEF5FF' },
+  faceQuickChipText: { color: MUTED, fontSize: 7, fontWeight: '800' },
+  customFrameImportButton: { minHeight: 68, borderRadius: 17, padding: 10, backgroundColor: '#F5F8FF', borderWidth: 1, borderColor: '#DCE8F9', flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 13 },
+  customFrameImportTitle: { color: DEEP, fontSize: 10, fontWeight: '900' },
+  customFrameImportNote: { color: MUTED, fontSize: 8, marginTop: 4 },
+  customFrameActiveNote: { borderRadius: 15, backgroundColor: '#F0FAF5', borderWidth: 1, borderColor: '#D6EEE2', padding: 11, flexDirection: 'row', gap: 9, alignItems: 'center', marginBottom: 14 },
+  customFrameActiveTitle: { color: '#287A58', fontSize: 9, fontWeight: '900' },
+  customFrameActiveText: { color: '#5D8976', fontSize: 8, lineHeight: 12, marginTop: 3 },
   cameraHeader: { minHeight: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingBottom: 10 },
   brandBlock: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 },
   brandMark: { width: 43, height: 43, borderRadius: 15, backgroundColor: BLUE, alignItems: 'center', justifyContent: 'center', shadowColor: BLUE, shadowOpacity: 0.18, shadowRadius: 9, shadowOffset: { width: 0, height: 4 }, elevation: 3 },
@@ -1320,6 +1856,8 @@ const styles = StyleSheet.create({
   cornerTR: { top: 16, right: 16, borderTopWidth: 3, borderRightWidth: 3, borderTopRightRadius: 8 },
   cornerBL: { bottom: 16, left: 16, borderBottomWidth: 3, borderLeftWidth: 3, borderBottomLeftRadius: 8 },
   cornerBR: { bottom: 16, right: 16, borderBottomWidth: 3, borderRightWidth: 3, borderBottomRightRadius: 8 },
+  faceFxStatusBadge: { position: 'absolute', left: 12, top: 50, zIndex: 5, borderRadius: 11, backgroundColor: 'rgba(22,34,55,0.70)', paddingHorizontal: 9, paddingVertical: 6, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  faceFxStatusText: { color: '#FFFFFF', fontSize: 7, fontWeight: '900', letterSpacing: 0.5 },
   viewfinderTopRow: { position: 'absolute', top: 14, left: 14, right: 14, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   viewfinderTopBadge: { flexDirection: 'row', alignItems: 'center', gap: 7, backgroundColor: 'rgba(23,39,60,0.58)', borderRadius: 18, paddingHorizontal: 11, paddingVertical: 8 },
   timerBadge: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: 'rgba(23,39,60,0.58)', borderRadius: 18, paddingHorizontal: 10, paddingVertical: 8 },
@@ -1330,6 +1868,7 @@ const styles = StyleSheet.create({
   duoGuide: { position: 'absolute', bottom: 0, alignSelf: 'center', height: '83%', width: '95%', flexDirection: 'row' },
   duoFigureLeft: { width: '50%', height: '100%' },
   duoFigureRight: { width: '50%', height: '100%' },
+  groupGuide: { position: 'absolute', bottom: 0, alignSelf: 'center', width: '98%', height: '88%' },
   countdownOverlay: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(18,35,57,0.25)' },
   countdownText: { color: '#FFFFFF', fontSize: 90, fontWeight: '900', textShadowColor: 'rgba(0,0,0,0.2)', textShadowRadius: 12 },
   zoomRow: { position: 'absolute', bottom: 16, alignSelf: 'center', flexDirection: 'row', backgroundColor: 'rgba(26,38,57,0.58)', borderRadius: 22, padding: 4, gap: 2 },
@@ -1624,6 +2163,48 @@ const styles = StyleSheet.create({
 
   countHintBadge: { color: BLUE, backgroundColor: '#E8F2FF', paddingHorizontal: 9, paddingVertical: 5, borderRadius: 12, fontSize: 8, fontWeight: '900' },
   templateMiniFifthCentered: { marginLeft: '26%' },
+
+
+  layoutOptionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 9, marginTop: 11 },
+  layoutOptionCard: { minWidth: 128, flexGrow: 1, flexBasis: '46%', borderRadius: 13, borderWidth: 1, borderColor: '#E2EAF4', backgroundColor: '#F8FAFE', padding: 9, alignItems: 'center', justifyContent: 'center', gap: 7 },
+  layoutOptionCardActive: { borderColor: BLUE, backgroundColor: '#EDF5FF' },
+  layoutOptionIcon: { width: 70, height: 58, alignItems: 'stretch', justifyContent: 'center', gap: 3 },
+  templateCardLayoutPreview: { alignItems: 'center', justifyContent: 'center', flex: 1, width: '100%' },
+  layoutOptionSlot: { backgroundColor: '#AFCBF0', borderRadius: 3 },
+  layoutOptionText: { color: '#6C83A0', fontSize: 8, fontWeight: '900', textAlign: 'center' },
+  layoutPreview: { width: 72, height: 56, gap: 3, padding: 2, justifyContent: 'center' },
+  layoutPreviewCompact: { width: '100%', height: 52, gap: 2, padding: 2, justifyContent: 'center' },
+  layoutPreviewRow: { flexDirection: 'row', gap: 3, flex: 1, width: '100%', minHeight: 0 },
+  layoutPreviewSlot: { backgroundColor: '#A8C7F0', borderColor: '#78A8E7', borderWidth: 0.7, borderRadius: 3 },
+  captureSetupPreview: { height: 330, maxHeight: 440, minHeight: 260, borderRadius: 22, overflow: 'hidden', backgroundColor: '#CBD5E1', position: 'relative', marginBottom: 16, borderWidth: 2, borderColor: '#FFFFFF' },
+  cropGuideOverlay: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center' },
+  captureSetupCropGuide: { width: '70%', maxHeight: '88%', borderWidth: 2, borderColor: 'rgba(255,255,255,0.78)', borderStyle: 'dashed', borderRadius: 12 },
+  captureSetupPreviewTop: { position: 'absolute', top: 12, left: 12, right: 12, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  captureSetupPreviewBadge: { color: '#FFFFFF', backgroundColor: 'rgba(18,34,56,0.68)', paddingHorizontal: 10, paddingVertical: 7, borderRadius: 14, fontSize: 8, fontWeight: '900' },
+  captureSetupPoseLabel: { position: 'absolute', left: 12, right: 12, bottom: 12, alignItems: 'center' },
+  captureSetupPoseText: { color: '#FFFFFF', backgroundColor: 'rgba(18,34,56,0.68)', paddingHorizontal: 10, paddingVertical: 7, borderRadius: 12, fontSize: 8, fontWeight: '800', textAlign: 'center' },
+  captureSetupNativeNote: { position: 'absolute', bottom: 45, left: 12, right: 12, backgroundColor: 'rgba(18,34,56,0.78)', borderRadius: 12, padding: 9 },
+  captureSetupNativeNoteText: { color: '#FFFFFF', fontSize: 8, textAlign: 'center', lineHeight: 12 },
+  cameraScreen: { flex: 1, backgroundColor: '#111B2A', paddingHorizontal: 12, paddingTop: 8, paddingBottom: 8 },
+  cameraExitButton: { width: 42, height: 42, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.14)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.2)' },
+  cameraHeaderCenter: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 },
+  cameraHeaderEyebrow: { color: '#AEBED1', fontSize: 7, fontWeight: '900', letterSpacing: 1.4 },
+  cameraHeaderTitle: { color: '#FFFFFF', fontSize: 14, fontWeight: '900', marginTop: 3, letterSpacing: 0.5 },
+  cameraPreviewStage: { flex: 1, minHeight: 260, maxHeight: 720, backgroundColor: '#7B8CA0', borderRadius: 23, overflow: 'hidden', position: 'relative', borderWidth: 1, borderColor: 'rgba(255,255,255,0.28)' },
+  cameraAutoCropGuide: { width: '72%', maxHeight: '90%', borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.66)', borderStyle: 'dashed', borderRadius: 11 },
+  cameraOverlayTop: { position: 'absolute', top: 14, left: 14, right: 14, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  cameraCaptureFooter: { paddingTop: 11, paddingBottom: 5, gap: 8 },
+  cameraCaptureMeta: { alignItems: 'center', gap: 3 },
+  cameraCaptureMode: { color: '#FFFFFF', fontSize: 9, fontWeight: '900', letterSpacing: 0.8 },
+  cameraCaptureSub: { color: '#B7C6D8', fontSize: 8, fontWeight: '700' },
+  cameraCaptureProgress: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, paddingHorizontal: 4 },
+  cameraCaptureProgressTrack: { flex: 1, height: 4, maxWidth: 70, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.2)' },
+  cameraCaptureProgressDone: { backgroundColor: '#75D8B4' },
+  cameraCaptureProgressActive: { backgroundColor: '#FFFFFF', height: 6 },
+  cameraShutterRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 76, paddingHorizontal: 8 },
+  cameraShutterSpacer: { width: 88 },
+  cameraShutterSide: { width: 88, alignItems: 'flex-start', gap: 4 },
+  cameraShutterSideText: { color: '#DCE7F4', fontSize: 8, fontWeight: '800' },
 
   videoProjectButton: { backgroundColor: '#EAF3FF', borderColor: '#BED8F5' },
   videoProjectIcon: { backgroundColor: BLUE },

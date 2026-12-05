@@ -210,15 +210,106 @@ export const TEMPLATES: TemplateDefinition[] = [
 export const getTemplate = (id: TemplateId): TemplateDefinition =>
   TEMPLATES.find((template) => template.id === id) || TEMPLATES[0];
 
-export function getPhotoGrid(count: number, layout: PhotoSlotLayout = standardLayout) {
-  const safeCount = Math.max(1, Math.min(6, count));
-  if (safeCount <= 3) {
-    return { columns: 1, rows: safeCount, slotWidth: '100%' as const, slotHeight: safeCount === 1 ? layout.singleHeight : safeCount === 2 ? layout.stackHeight + 22 : layout.stackHeight };
+export type PhotoLayoutPreset =
+  | 'pair-portrait' | 'pair-stack'
+  | 'trio-row' | 'trio-feature'
+  | 'four-grid' | 'four-stack'
+  | 'five-wide-bottom' | 'five-stack'
+  | 'six-three-by-two' | 'six-two-by-three'
+  | 'seven-wide-bottom' | 'seven-stack'
+  | 'eight-four-by-two' | 'eight-two-by-four'
+  | 'single';
+
+export type PhotoGridSlot = { width: number; aspectRatio: number };
+export type PhotoGridRow = { slots: PhotoGridSlot[] };
+
+const fourThreeRatio = 4 / 3; // User-requested 4:3 tiles, not square or extra-wide crops.
+const landscapeRatio = 1.55;
+const mediumLandscapeRatio = 1.18;
+
+const layoutOptions: Record<number, { id: PhotoLayoutPreset; label: string }[]> = {
+  1: [{ id: 'single', label: 'Satu foto' }],
+  2: [
+    { id: 'pair-portrait', label: 'Berdampingan · 4:3' },
+    { id: 'pair-stack', label: 'Atas & bawah' },
+  ],
+  3: [
+    { id: 'trio-row', label: 'Tiga sejajar · 4:3' },
+    { id: 'trio-feature', label: 'Dua + satu lebar' },
+  ],
+  4: [
+    { id: 'four-grid', label: '2 × 2' },
+    { id: 'four-stack', label: 'Empat vertikal' },
+  ],
+  5: [
+    { id: 'five-wide-bottom', label: '4 kotak + 1 landscape' },
+    { id: 'five-stack', label: 'Lima vertikal' },
+  ],
+  6: [
+    { id: 'six-three-by-two', label: '3 + 3' },
+    { id: 'six-two-by-three', label: '2 × 3' },
+  ],
+  7: [
+    { id: 'seven-wide-bottom', label: '3 + 3 + landscape' },
+    { id: 'seven-stack', label: 'Tujuh vertikal' },
+  ],
+  8: [
+    { id: 'eight-four-by-two', label: '4 + 4' },
+    { id: 'eight-two-by-four', label: '2 × 4' },
+  ],
+};
+
+export function getPhotoLayoutOptions(count: number) {
+  return layoutOptions[Math.max(1, Math.min(8, count))] || layoutOptions[4];
+}
+
+export function getDefaultPhotoLayout(count: number): PhotoLayoutPreset {
+  return getPhotoLayoutOptions(count)[0].id;
+}
+
+const row = (count: number, width: number, aspectRatio: number): PhotoGridRow => ({
+  slots: Array.from({ length: count }, () => ({ width, aspectRatio })),
+});
+
+export function getPhotoGrid(count: number, _layout: PhotoSlotLayout = standardLayout, preset?: PhotoLayoutPreset) {
+  const safeCount = Math.max(1, Math.min(8, count));
+  const selected = preset || getDefaultPhotoLayout(safeCount);
+  let rows: PhotoGridRow[];
+
+  switch (selected) {
+    case 'pair-stack': rows = [row(1, 1, mediumLandscapeRatio), row(1, 1, mediumLandscapeRatio)]; break;
+    case 'trio-row': rows = [row(3, 0.315, fourThreeRatio)]; break;
+    case 'trio-feature': rows = [row(1, 1, landscapeRatio), row(2, 0.48, fourThreeRatio)]; break;
+    case 'four-stack': rows = [row(1, 1, mediumLandscapeRatio), row(1, 1, mediumLandscapeRatio), row(1, 1, mediumLandscapeRatio), row(1, 1, mediumLandscapeRatio)]; break;
+    case 'five-stack': rows = Array.from({ length: 5 }, () => row(1, 1, mediumLandscapeRatio)); break;
+    case 'five-wide-bottom': rows = [row(2, 0.48, fourThreeRatio), row(2, 0.48, fourThreeRatio), row(1, 1, landscapeRatio)]; break;
+    case 'six-three-by-two': rows = [row(3, 0.315, fourThreeRatio), row(3, 0.315, fourThreeRatio)]; break;
+    case 'six-two-by-three': rows = [row(2, 0.48, fourThreeRatio), row(2, 0.48, fourThreeRatio), row(2, 0.48, fourThreeRatio)]; break;
+    case 'seven-stack': rows = Array.from({ length: 7 }, () => row(1, 1, mediumLandscapeRatio)); break;
+    case 'seven-wide-bottom': rows = [row(3, 0.315, fourThreeRatio), row(3, 0.315, fourThreeRatio), row(1, 1, landscapeRatio)]; break;
+    case 'eight-four-by-two': rows = [row(4, 0.235, fourThreeRatio), row(4, 0.235, fourThreeRatio)]; break;
+    case 'eight-two-by-four': rows = [row(2, 0.48, fourThreeRatio), row(2, 0.48, fourThreeRatio), row(2, 0.48, fourThreeRatio), row(2, 0.48, fourThreeRatio)]; break;
+    case 'pair-portrait': rows = [row(2, 0.48, fourThreeRatio)]; break;
+    case 'single': rows = [row(1, 1, fourThreeRatio)]; break;
+    case 'four-grid': rows = [row(2, 0.48, fourThreeRatio), row(2, 0.48, fourThreeRatio)]; break;
+    default: rows = safeCount <= 2 ? [row(safeCount, safeCount === 2 ? 0.48 : 1, fourThreeRatio)] : [row(2, 0.48, fourThreeRatio), row(2, 0.48, fourThreeRatio)];
   }
-  return {
-    columns: 2,
-    rows: Math.ceil(safeCount / 2),
-    slotWidth: '48.4%' as const,
-    slotHeight: safeCount === 4 ? layout.gridHeight + 10 : safeCount === 5 ? layout.gridHeight - 12 : layout.gridHeight - 20,
-  };
+
+  const used = rows.reduce((total, item) => total + item.slots.length, 0);
+  if (used < safeCount) {
+    rows = [...rows, row(safeCount - used, safeCount - used === 1 ? 1 : 0.48, safeCount - used === 1 ? landscapeRatio : fourThreeRatio)];
+  }
+  return { rows, columns: Math.max(...rows.map((item) => item.slots.length)), gap: _layout.gap };
+}
+
+export function getPhotoFrameAspectRatio(count: number, preset: PhotoLayoutPreset, index: number): number {
+  const grid = getPhotoGrid(count, standardLayout, preset);
+  let cursor = 0;
+  for (const rowItem of grid.rows) {
+    for (const slot of rowItem.slots) {
+      if (cursor === index) return slot.aspectRatio;
+      cursor += 1;
+    }
+  }
+  return fourThreeRatio;
 }
